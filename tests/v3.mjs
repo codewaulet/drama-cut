@@ -67,6 +67,15 @@ try{
  const init=await state()
  console.log('mcp', (await call('list_projects')).length,init.duration)
  if(!process.env.DRAMA_FIXTURES)await call('edit',{revision:init.revision,actions:[{op:'script',args:{media:init.media[0].id,cues:[{start:.2,end:2.2,text:'График релиза'}]}}]})
+ // Small Windows desktops initially show only part of the track list.
+ const viewportHeight=async()=>(await p.locator('#viewport').boundingBox()).height
+ const h=await viewportHeight()
+ await drag('#resize',0,-100)
+ assert.ok(await viewportHeight()>h)
+ const laneBox=n=>p.locator('.lane[data-lane="'+n+'"]').boundingBox()
+ const rowHeight=(await laneBox(2)).height
+ await click('#shorter')
+ assert.ok((await laneBox(2)).height<rowHeight)
  await call('seek',{seconds:2.5});await click('#split')
  const before=await state()
  assert.equal(before.plan.clips.length,2)
@@ -75,7 +84,7 @@ try{
  await drag('.block.selected .handle.right',58,0);assert.ok((await state()).duration>after.duration)
  await click('#restorePiece');await click('#undo');await click('#undo');await click('#undo')
  console.log('restored',(await state()).duration)
- await drag('.block.selected',-70,51)
+ await drag('.block.selected',-70,(await laneBox(1)).y-(await laneBox(2)).y)
  const moved=await state()
  console.log('moved',moved.plan.clips.map(c=>[c.lane,c.at]))
  assert.equal(moved.plan.clips[1].lane,1)
@@ -83,7 +92,7 @@ try{
  const first=await state()
  console.log('after undo',first.plan.clips.map(c=>c.lane))
  assert.equal(first.plan.clips.length,1)
- await drag('#resize',0,-100);await click('#shorter');await click('#minus')
+ await click('#minus')
  await p.locator('.asset').nth(2).dragTo(p.locator('.lane[data-lane="3"]'),{targetPosition:{x:165,y:18}})
  await p.waitForTimeout(200)
  const withPhoto=await state()
