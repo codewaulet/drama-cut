@@ -1,10 +1,20 @@
 import {_electron as electron} from 'playwright'
 import {resolve,join} from 'node:path'
 import fs from 'node:fs'
-import {spawn} from 'node:child_process'
+import {spawn,execFileSync} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import assert from 'node:assert/strict'
-const dir=resolve('work'),profile=fs.mkdtempSync(join(dir,'v3test-')),prog=process.argv[2]
+import {craft,templates} from '../studio/motion.js'
+// No team media or external services are needed. Use a short synthetic MP4, WAV and PNG.
+const dir=resolve(process.env.DRAMA_FIXTURES||'work/qa')
+fs.mkdirSync(dir,{recursive:true})
+if(!process.env.DRAMA_FIXTURES){
+ const render=(name,...args)=>execFileSync('ffmpeg',['-v','error','-y','-f','lavfi',...args,join(dir,name)])
+ render('clip.mp4','-i','testsrc2=size=480x854:rate=24:duration=6.04166','-f','lavfi','-i','sine=frequency=331:sample_rate=48000:duration=6.04166','-c:v','libx264','-c:a','aac')
+ render('voice.wav','-i','sine=frequency=550:duration=8')
+ render('vinyl.png','-i','color=color=0xE5815B:size=1280x720','-frames:v','1')
+}
+const profile=fs.mkdtempSync(join(dir,'v3test-')),prog=process.argv[2]
 const app=await electron.launch({...(prog?{executablePath:resolve(prog)}:{}),args:[...prog?[]:['.'],'--user-data-dir='+profile]})
 const p=await app.firstWindow()
 const errors=[]
@@ -15,7 +25,7 @@ const shot=async n=>{await p.waitForTimeout(380);await p.screenshot({path:join(d
 const click=id=>p.locator(id).first().click()
 const ready=()=>p.waitForSelector('#busy[hidden]',{state:'attached',timeout:150000})
 async function choose(files,dest){
- await app.evaluate(({dialog},[src,out])=>{dialog.showOpenDialog=async()=>({filePaths:src});dialog.showSaveDialog=async()=>({filePath:out})},[files.map(f=>resolve('work',f)),dest])
+ await app.evaluate(({dialog},[src,out])=>{dialog.showOpenDialog=async()=>({filePaths:src});dialog.showSaveDialog=async()=>({filePath:out})},[files.map(f=>resolve(dir,f)),dest])
 }
 async function drag(key,dx,dy){
  const b=await p.locator(key).first().boundingBox();assert.ok(b,key)
@@ -54,7 +64,9 @@ try{
    return name==='frame'?res.content[0].data:JSON.parse(res.content[0].text)
  }
  const state=()=>call('get_project')
- console.log('mcp', (await call('list_projects')).length,(await state()).duration)
+ const init=await state()
+ console.log('mcp', (await call('list_projects')).length,init.duration)
+ if(!process.env.DRAMA_FIXTURES)await call('edit',{revision:init.revision,actions:[{op:'script',args:{media:init.media[0].id,cues:[{start:.2,end:2.2,text:'График релиза'}]}}]})
  await call('seek',{seconds:2.5});await click('#split')
  const before=await state()
  assert.equal(before.plan.clips.length,2)
@@ -103,7 +115,8 @@ try{
  await click('#aspect');await p.selectOption('#aspect','16:9')
  await p.waitForTimeout(550)
  const s=await state()
- const motion=JSON.parse(fs.readFileSync('work/test-motion.json'))
+ const motionPath=join(dir,'test-motion.json')
+ const motion=fs.existsSync(motionPath)?JSON.parse(fs.readFileSync(motionPath)):{actions:[0,2].map((k,i)=>({op:'graphic',args:JSON.stringify(craft(templates[k],i*3))}))}
  const actions=[{op:'change',args:{id:s.plan.clips[0].id,out:6,fit:'cover'}},...motion.actions.map(x=>({...x,args:{...JSON.parse(x.args),y:.3,x:.28,scale:.47}}))]
  await call('edit',{revision:s.revision,actions})
  await call('seek',{seconds:1.34});await shot('vinyl')

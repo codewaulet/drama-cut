@@ -1,9 +1,13 @@
 from pathlib import Path
 import json
 from subprocess import check_output, run
-root=Path('work/v2')
+import os
+root=Path(os.environ.get('DRAMA_FIXTURES','work/qa'))
 checked={}
-for name,streams,duration in [('studio.mp4',['h264','aac'],6.042),('mix.mp4',['h264','aac'],5.242),('mute.mp4',['h264'],5.242),('mix.wav',['pcm_s16le'],5.242),('mascot.mp4',['h264','aac'],1.72)]:
+checks=[('Layered.mp4',['h264','aac'],6.042),('Separate.wav',['pcm_s16le'],6.042),('Motion.mp4',['h264'],6)]
+if (root/'Journey.mp4').is_file():
+    checks.append(('Journey.mp4',['h264','aac'],9.88))
+for name,streams,duration in checks:
     path=root/name
     data=json.loads(check_output(['ffprobe','-v','error','-show_entries','stream=codec_name,width,height,duration:stream_tags:format_tags:chapter','-of','json',str(path)]))
     assert not data.get('chapters')
@@ -18,5 +22,5 @@ for name,streams,duration in [('studio.mp4',['h264','aac'],6.042),('mix.mp4',['h
     run(['ffmpeg','-nostdin','-v','error','-xerror','-threads','2','-i',str(path),'-f','null','-'],check=True)
     checked[name]=data
     print(name,'OK')
-assert (root/'mix.srt').read_text().splitlines()[2]=='на своей площадке'
-Path('release/v2/verification.json').write_text(json.dumps(checked,ensure_ascii=False,indent=2))
+assert ' --> ' in (root/'Test.srt').read_text(encoding='utf-8')
+(root/'verification.json').write_text(json.dumps(checked,ensure_ascii=False,indent=2),encoding='utf-8')
