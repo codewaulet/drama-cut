@@ -1,33 +1,33 @@
 import {$,all,btn,api,icon,el,action,choices,tab,notify,message,question,info,signedIn,preferences} from './ui.js'
 import {paint,locate,readyType,styles,fonts,srt} from '../assets/captions.js'
-import {scenes,typefaces,effects,aspects,length,segments,frameAt,remap,makePlan,verify,autoCut,toSize,eligible,fromSrt} from './plan.js'
-import {inserts} from './insert.js'
-const video=$('video'),canvas=btn('paint'),stage=canvas.getContext('2d'),bed=btn('bed'),timeline=btn('timeline')
-const clamp=(x,a,b)=>Math.max(a,Math.min(x,b))
+import {makePlan as makeOld,scenes,typefaces,aspects,toSize,eligible,fromSrt} from './plan.js'
+import {id,clamp,empty,clip,normalize,duration,end,lines,cut,trim,detach,removePauses,apply,context,grade,graphic} from './sequence.js'
+import {craft,templates,artSize,renderGraphic,filter,wash,looks} from './motion.js'
+import {timeline} from './timeline.js'
+import './connections.js'
+const canvas=btn('paint'),ctx=canvas.getContext('2d',{alpha:false})
 const timestamp=t=>Math.floor(t/60).toString().padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0')
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
-let source,plan,world,image,index=-1,part=0,busy=false,cancel=false,prev=[],future=[],frame=-1,loaded=-1,zoom=1
-let saveTimer,revision=0,dirty=false,saving=Promise.resolve(),group,projects=[]
-const duration=()=>length(plan.cuts)
-const current=()=>segments(plan.cuts)[part]
-const playhead=()=>{const c=current();return c.at+clamp(video.currentTime-c.start,0,c.end-c.start)}
-const fps=()=>source.audio?24:source.fps
-function status(text='',canStop=false){
- busy=!!text;btn('busy').hidden=!busy;btn('operation').textContent=text;btn('cancel').hidden=!canStop
+let source,plan,world,busy=false,cancel=false,prev=[],future=[],projects=[],selection,cursor=0,playing=false,muted=false,clock=0,group,revision=0
+let saveTimer,dirty=false,saving=Promise.resolve(),rows=[],index=0,loadedWorld='',pending=null,stageDrag,modeTab='clipTab'
+const shelfArt=JSON.parse(localStorage.art||'[]'),localLooks=JSON.parse(localStorage.looks||'[]')
+const media=key=>source?.media.find(m=>m.id===key)
+const selected=()=>plan?.clips.find(c=>c.id===selection)
+const chosen=()=>plan?.graphics.find(g=>g.id===selection)
+const total=()=>duration(plan)
+const fps=()=>clamp(source.media.find(m=>m.kind==='video')?.fps||24,1,60)
+const dimensions=()=>toSize(plan.width,plan.height,plan.aspect)
+const active=(c,t)=>t>=c.at-.000001&&t<end(c)-.000001
+const mediaClock=(c,t)=>clamp(c.in+t-c.at,c.in,Math.max(c.in,c.out-.00001))
+const visible=t=>plan.clips.filter(c=>active(c,t)&&c.lane>0&&!plan.hidden.includes(c.lane)).sort((a,b)=>a.lane-b.lane)
+function status(text='',cancelable=false){
+ busy=!!text;btn('busy').hidden=!busy;btn('operation').textContent=text;btn('cancel').hidden=!cancelable
  btn('progress').removeAttribute('value')
- if(busy){video.pause();bed.pause();btn('notice').hidePopover()}
+ if(busy){pause();btn('notice').hidePopover()}
 }
-function thumbnail(){
- if(video.readyState<2||video.seeking)return
- const c=el('canvas'),ratio=canvas.width/canvas.height
- c.width=Math.round(Math.min(360,270*ratio));c.height=Math.round(c.width/ratio)
- const x=c.getContext('2d')
- if(!source.audio){
-   const f=Math.max(c.width/video.videoWidth,c.height/video.videoHeight)
-   const w=f*video.videoWidth,h=f*video.videoHeight
-   x.drawImage(video,(c.width-w)/2,(c.height-h)/2,w,h)
- }
- x.drawImage(canvas,0,0,c.width,c.height)
+function thumbnail(max=340){
+ const c=el('canvas'),s=Math.min(1,max/Math.max(canvas.width,canvas.height))
+ c.width=canvas.width*s;c.height=canvas.height*s;c.getContext('2d').drawImage(canvas,0,0,c.width,c.height)
  return c.toDataURL('image/jpeg',.84)
 }
 function schedule(){
@@ -39,7 +39,7 @@ function persist(){
  clearTimeout(saveTimer)
  if(!plan||!dirty)return saving
  const item=source,rev=revision
- const data={name:btn('projectName').value.trim()||item.name,duration:item.duration,history:item.history,plan,cover:thumbnail()}
+ const data={name:btn('projectName').value.trim()||item.name,history:item.history,plan,media:item.media.map(m=>m.id),cover:thumbnail()}
  saving=saving.catch(()=>{}).then(async()=>{
    const saved=await api.persist({...data,id:item.id})
    Object.assign(item,saved)
@@ -81,579 +81,779 @@ function shelf(){
  }
 }
 btn('filter').oninput=shelf
+
+const players=new Map()
+function closeMedia(){
+ pause()
+ for(const v of players.values()){v.removeAttribute('src');v.load()}
+ players.clear();source=plan=null;rows=[];cursor=0
+}
 async function home(){
- video.pause();bed.pause();await persist()
- plan=source=image=null;video.removeAttribute('src');video.load();bed.removeAttribute('src');bed.load()
- document.body.classList.remove('loaded','wide');$('main').hidden=true;btn('start').hidden=false
+ if(busy)return
+ await persist();closeMedia()
+ document.body.classList.remove('loaded','wide','chatwide');$('main').hidden=true;btn('start').hidden=false
  btn('filter').value='';projects=await api.projects();shelf()
 }
 btn('home').onclick=home
-function controls(){
- btn('undo').disabled=!prev.length;btn('redo').disabled=!future.length
- btn('removePiece').disabled=plan.cuts.length===1
-}
-const snapshot=()=>({plan,music:source.music,photo:source.photo})
-function edit(fn,scope='picture',key=null,quick=false,assetChange=false){
+function edit(fn,scope='picture',key=null,quick=false,force=false){
  try{
-   const next=structuredClone(plan)
-   fn(next)
-   const value=verify(next,source.duration)
-   if(!assetChange&&equal(plan,value))return false
-   if(scope==='assistant')value.assistant++
-   else if(scope){
-     value.manual++
-     if(!value.edits.includes(scope))value.edits.push(scope)
-   }
-   if(!key||group!==key){prev.push(snapshot());if(prev.length>65)prev.shift()}
-   group=key;future=[];plan=value;schedule()
-   if(quick){controls();inspector();wave();refresh()}else update()
+   const next=structuredClone(plan);fn(next)
+   const result=normalize(next,source.media)
+   if(!force&&equal(result,plan))return false
+   if(scope==='assistant')result.assistant++
+   else if(scope){result.manual++;if(!result.edits.includes(scope))result.edits.push(scope)}
+   if(!group||group!==key){prev.push({plan,selection});if(prev.length>75)prev.shift()}
+   group=key;future=[];plan=result;rows=lines(plan);cursor=Math.min(cursor,total());schedule()
+   if(quick){controls();seek(cursor);tl.render()}else update()
    return true
- }catch(e){message(e);update();return false}
+ }catch(e){message(e);return false}
 }
-async function restore(from,to){
+function restore(from,to){
  if(!from.length||busy)return
- group=null;video.pause()
- const last=from.at(-1),state=snapshot()
- for(const k of ['music','photo'])if(source[k]!==last[k]){
-   await api.rebind(k,last[k])
-   if(k==='photo')await setPhoto(last[k])
-   else setBed(last[k])
-   source[k]=last[k]
- }
- to.push(state);plan=from.pop().plan;schedule();update()
+ pause();group=null;to.push({plan,selection});({plan,selection}=from.pop());rows=lines(plan);schedule();update()
 }
 btn('undo').onclick=()=>restore(prev,future)
 btn('redo').onclick=()=>restore(future,prev)
-function draw(t,ctx=stage){
- if(source.audio)world.frame(source.kind==='film'?Math.min(38.316,t):t%38.32,ctx)
- else ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height)
- inserts(ctx,t,plan,image)
- if(plan.captions&&!(source.kind==='film'&&plan.scene===1&&t>=37.13&&plan.cues[locate(plan.cues,t)]?.text==='DRAMA RECORD.'))paint(ctx,t,plan.cues,plan)
+function controls(){
+ btn('undo').disabled=!prev.length;btn('redo').disabled=!future.length
+ btn('restorePiece').disabled=btn('split').disabled=!selected()
+ btn('removePiece').disabled=btn('duplicate').disabled=!selected()&&!chosen()
+ btn('export').disabled=!total()
+ btn('dur').textContent=timestamp(total())
 }
-function changeWorld(w=canvas.width,h=canvas.height){
- if(!source.audio)return
- world.set(plan.scene,w,h,source.kind==='film');loaded=plan.scene
+function waitFor(v,event,activate,ms=20000){
+ return new Promise((ok,no)=>{
+   const clear=()=>{clearTimeout(timer);v.removeEventListener('error',fail);v.removeEventListener(event,done)}
+   const done=()=>{clear();ok()},fail=()=>{clear();no(Error('Не удалось декодировать медиа'))}
+   const timer=setTimeout(fail,ms)
+   v.addEventListener(event,done);v.addEventListener('error',fail)
+   if(activate)activate()
+ })
 }
-const dimensions=()=>source.audio?[1080,1920]:toSize(video.videoWidth,video.videoHeight,plan.aspect)
-function sizeScreen(){
- const [w,h]=dimensions(),scale=Math.min(1,1080/Math.max(w,h))
- btn('screen').style.setProperty('--ratio',w/h)
- if(canvas.width!==Math.round(w*scale)||canvas.height!==Math.round(h*scale)){
-   canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale)
-   loaded=-1
+function player(c){
+ const m=media(c.media)
+ if(m.kind==='image')return m.element
+ if(players.has(c.id)&&players.get(c.id).src!==m.src){players.get(c.id).pause();players.delete(c.id)}
+ if(!players.has(c.id)){
+   const v=[...players.values()].includes(m.element)?m.element.cloneNode(true):m.element
+   v.preload='auto';v.playsInline=true
+   v.onseeked=v.onloadeddata=()=>{if(!busy&&plan&&!playing)draw(cursor)}
+   players.set(c.id,v)
  }
- if(loaded!==plan.scene)changeWorld()
+ return players.get(c.id)
 }
-function sound(){
- video.volume=plan.voice*plan.cuts[part].volume
- bed.volume=plan.musicGain;bed.muted=video.muted
- if(!source.music)return
- const t=playhead()-plan.offset
- if(t<0||t>=bed.duration||video.paused){bed.pause();return}
- if(bed.readyState&&Math.abs(bed.currentTime-t)>.12)bed.currentTime=t
- if(bed.paused)bed.play().catch(()=>{})
+async function prepare(m){
+ if(m.kind==='image'){
+   const v=m.element=new Image();v.src=m.src;await v.decode();m.w=v.naturalWidth;m.h=v.naturalHeight
+ }else{
+   const v=m.element=el(m.kind==='video'?'video':'audio')
+   const load=src=>waitFor(v,'loadeddata',()=>{v.src=src;v.preload='auto';v.load()})
+   try{await load(m.src)}catch{m.src=await api.proxy(m.id);await load(m.src)}
+   if(isFinite(v.duration)&&v.duration>=.05&&m.kind==='video')m.actual=Math.min(v.duration,m.duration)
+   m.w=v.videoWidth;m.h=v.videoHeight
+ }
+ if(m.w){
+   const c=el('canvas'),s=Math.min(1,270/Math.max(m.w,m.h))
+   c.width=m.w*s;c.height=m.h*s
+   const x=c.getContext('2d')
+   if(m.kind==='video'&&m.duration>.6)await waitFor(m.element,'seeked',()=>m.element.currentTime=Math.min(.8,m.duration*.24)).catch(()=>{})
+   x.drawImage(m.element,0,0,c.width,c.height);m.poster=c.toDataURL('image/jpeg',.78)
+ }else if(!world){world=await (await import('../film/world.js')).create()}
+ return m
 }
-function refresh(){
- if(!source||!plan||busy)return
- const t=playhead(),c=current()
- draw(clamp(video.currentTime,c.start,c.end))
- if(video.readyState>=2)btn('aura').getContext('2d').drawImage(source.audio?canvas:video,0,0,60,48)
- btn('pos').textContent=timestamp(t);btn('pointer').style.left=100*t/duration()+'%'
- const view=btn('viewport'),x=timeline.clientWidth*t/duration()
- if(!video.paused&&(x>view.scrollLeft+view.clientWidth||x<view.scrollLeft))view.scrollLeft=x-15
- sound()
+function stageSize(exporting=false){
+ const [w,h]=dimensions(),s=exporting?1:Math.min(1,1010/Math.max(w,h))
+ btn('screen').style.setProperty('--ratio',w/h)
+ if(canvas.width!==Math.round(w*s)||canvas.height!==Math.round(h*s)){
+   canvas.width=Math.round(w*s);canvas.height=Math.round(h*s);loadedWorld=''
+ }
 }
-function focusPart(i){
- part=i
- all('.piece').forEach((row,k)=>row.classList.toggle('current',k===part))
- wave()
+function geometry(c){
+ const w=canvas.width,h=canvas.height,m=media(c.media)
+ const ratio=(c.fit==='contain'?Math.min:Math.max)(w/m.w,h/m.h)*c.scale
+ return [m.w*ratio,m.h*ratio]
+}
+function draw(time){
+ if(!plan)return
+ const w=canvas.width,h=canvas.height
+ const t=Math.max(0,Math.min(time,total()-.0001))
+ ctx.fillStyle='#101014';ctx.fillRect(0,0,w,h)
+ const visuals=visible(t),audio=plan.clips.find(c=>active(c,t)&&media(c.media).kind==='audio'&&!plan.hidden.includes(c.lane))
+ const useWorld=audio&&world&&plan.world!==false&&source.media[0]?.kind==='audio'
+ if(useWorld){
+   const known=media(audio.media).known==='film',key=[plan.scene,w,h,known].join()
+   if(loadedWorld!==key){world.set(plan.scene,w,h,known);loadedWorld=key}
+   world.frame(mediaClock(audio,t)%38.32,ctx)
+ }
+ for(const c of visuals){
+   const m=media(c.media),v=player(c)
+   if(!m.w||v.readyState<2)continue
+   const [W,H]=geometry(c),rect=[-W/2,-H/2,W,H]
+   ctx.save();ctx.translate(w*c.x,h*c.y);ctx.rotate(c.rotation*Math.PI/180)
+   ctx.globalAlpha=c.opacity*Math.min(1,c.fadeIn?(t-c.at)/c.fadeIn:1,c.fadeOut?(end(c)-t)/c.fadeOut:1)
+   ctx.filter=filter(plan.grade,c.grade);ctx.drawImage(v,...rect);ctx.filter='none'
+   wash(ctx,rect,plan.grade,c.grade);ctx.restore()
+ }
+ for(const g of plan.graphics)renderGraphic(ctx,t,g,plan)
+ if(plan.captions&&!(useWorld&&plan.scene===1&&mediaClock(audio,t)>37.13&&rows[locate(rows,t)]?.text==='DRAMA RECORD.'))paint(ctx,t,rows,plan)
+ if(!busy){
+   btn('aura').getContext('2d').drawImage(canvas,0,0,60,48)
+   btn('pos').textContent=timestamp(cursor);tl.pointer();if(!btn('director').hidden)scope()
+   bounds()
+ }
+}
+function sync(force=false){
+ if(!plan||busy)return
+ const t=Math.min(cursor,Math.max(0,total()-.0001))
+ const live=new Set()
+ for(const c of plan.clips){
+   if(!active(c,t)||media(c.media).kind==='image')continue
+   const v=player(c);live.add(v)
+   const at=mediaClock(c,t)
+   v.muted=muted||plan.muted.includes(c.lane)
+   v.volume=clamp(plan.voice*c.volume*Math.min(1,c.fadeIn?(t-c.at)/c.fadeIn:1,c.fadeOut?(end(c)-t)/c.fadeOut:1),0,1)
+   if(force||Math.abs(v.currentTime-at)>.095&&!v.seeking)v.currentTime=at
+   if(playing&&v.paused&&!v.ended)v.play().catch(()=>{})
+ }
+ for(const v of players.values())if(!live.has(v)&&!v.paused)v.pause()
+ draw(t)
 }
 function seek(t){
- const c=frameAt(plan.cuts,clamp(t,0,duration()))
- if(part!==c.i)focusPart(c.i)
- video.currentTime=c.source
- const m=locate(plan.cues,c.source)
- if(m>=0&&m!==index)select(m,true)
- refresh()
+ cursor=clamp(t,0,total());clock=performance.now()/1000-cursor;sync(true);highlight()
 }
-function seekItem(item){
- video.pause()
- const span=segments(plan.cuts).find(c=>c.start<item.end&&c.end>item.start)
- if(!span)return notify('Этот момент вырезан. Вернуть его можно во «Фрагментах».')
- const a=Math.max(item.start,span.start),b=Math.min(item.end,span.end)
- seek(span.at+a-span.start+Math.min(.2,(b-a)*.52))
-}
-function advance(){
- if(part+1>=plan.cuts.length){video.pause();return}
- seek(current().until);if(video.paused)video.play().catch(message)
-}
-function loop(){
- if(!busy&&plan&&!video.paused&&!video.seeking){
-   const t=video.currentTime
-   if(t>=plan.cuts[part].end)advance()
-   else if(frame!==Math.floor(t*60)){
-     frame=Math.floor(t*60);refresh()
-     const m=locate(plan.cues,t);if(m!==index&&m>=0)select(m,true)
-   }
- }
- requestAnimationFrame(loop)
-}
-video.onended=()=>{if(plan&&!busy&&video.ended)advance()}
-video.onplay=()=>btn('play').innerHTML=icon('pause')
-video.onpause=()=>{bed.pause();btn('play').innerHTML=icon('play');refresh()}
-video.onseeked=()=>{
- if(!plan||busy)return
- const i=locate(plan.cues,video.currentTime)
- if(i>=0&&i!==index)select(i,true)
- refresh()
+function pause(){
+ playing=false;btn('play').innerHTML=icon('play')
+ for(const v of players.values())v.pause()
 }
 function toggle(){
- if(!video.paused)return video.pause()
- if(playhead()>=duration()-.01)seek(0)
- video.play().catch(message)
+ if(playing)return pause()
+ if(!total())return
+ if(cursor>=total()-.02)seek(0)
+ clock=performance.now()/1000-cursor;playing=true;btn('play').innerHTML=icon('pause');sync()
 }
-btn('play').onclick=canvas.onclick=toggle
-btn('mute').onclick=()=>{video.muted=!video.muted;sound();btn('mute').innerHTML=icon(video.muted?'volume-x':'volume-2')}
+let lastFrame=0
+function animate(now){
+ if(playing&&plan&&!busy&&now-lastFrame>=1000/45){
+   lastFrame=now;cursor=Math.min(total(),now/1000-clock);sync();highlight()
+   if(cursor>=total())pause()
+ }
+ requestAnimationFrame(animate)
+}
+btn('play').onclick=toggle
+btn('mute').onclick=()=>{muted=!muted;btn('mute').innerHTML=icon(muted?'volume-x':'volume-2');sync()}
+btn('back').onclick=()=>seek(rows.findLast(c=>c.start<cursor-.12)?.start||0)
+btn('next').onclick=()=>seek(rows.find(c=>c.start>cursor+.02)?.start??total())
 btn('big').onclick=()=>btn('big').innerHTML=icon(document.body.classList.toggle('wide')?'shrink':'expand')
-btn('back').onclick=()=>seek((remap(plan).findLast(c=>c.start<playhead()-.14)?.start??0)+.02)
-btn('next').onclick=()=>seek((remap(plan).find(c=>c.start>playhead()+.02)?.start??duration())+.02)
-async function speech(mode,initial=false){
- status('Расставляю субтитры…')
- try{
-   const {cues,engine}=await api.speech(mode)
-   const next=cues.map(c=>({...c,end:Math.min(source.duration,c.end)})).filter(c=>c.end>c.start)
-   if(!next.length)return notify('Речь не найдена. Добавьте реплику кнопкой +')
-   if(initial)plan=verify({...plan,cues:next,engine},source.duration)
-   else edit(p=>{p.cues=next;p.engine=engine},null)
- }catch(e){message(e)}
- finally{status()}
+async function transcribe(m,mode='auto',initial=false){
+ if(!m||m.silent)return
+ const {cues,engine}=await api.speech(m.id,mode)
+ if(!cues.length)return notify('Речь не найдена')
+ const set=p=>{p.scripts[m.id]=cues.map(c=>({...c,end:Math.min(c.end,m.duration)})).filter(c=>c.end>c.start);p.engine=engine}
+ if(initial)set(plan);else edit(set,null)
 }
-async function setPhoto(src){
- image=null
- if(!src)return
- const photo=new Image();photo.src=src
- await photo.decode();image=photo
-}
-function setBed(src){
- bed.pause();bed.removeAttribute('src')
- if(src)bed.src=src
- bed.load()
-}
-async function openMedia(file,id){
+async function openMedia(files,project){
  if(busy)return
- status('Читаю файл…')
+ status('Читаю материалы…')
  let opened=false
  try{
    await persist()
-   const next=await api.load(file,id)
+   const next=await api.load(files,project)
    if(!next)return
-   opened=true;source=next;plan=null;loaded=-1;setBed(source.music)
-   const load=src=>new Promise((ok,no)=>{video.onloadeddata=ok;video.onerror=()=>no(Error('Не удалось открыть файл'));video.src=src;video.load()})
-   try{await load(source.original)}catch{status('Готовлю превью…');await load(source.audio?source.src:await api.proxy())}
-   if(!next.plan&&Number.isFinite(video.duration))source.duration=video.duration
-   if(next.plan)source.duration=next.projectDuration
-   if(source.audio&&!world){
-     status('Загружаю 3D-кота…')
-     world=await (await import('../film/world.js')).create()
+   closeMedia();source=next;opened=true
+   for(const m of source.media)await prepare(m)
+   const first=source.media[0]
+   plan=source.plan||empty()
+   if(!source.plan||source.legacy){
+     if(first.w){plan.width=first.w;plan.height=first.h}
+     if(first.kind==='audio')plan.y=.816
    }
-   await setPhoto(source.photo).catch(()=>notify('Выберите фото заново'))
-   plan=verify(next.plan||makePlan(source.duration,source.audio),source.duration)
-   prev=[];future=[];group=null;part=0;index=-1;frame=-1;zoom=1;timeline.style.width='100%'
-   btn('start').hidden=true;$('main').hidden=false;document.body.classList.add('loaded')
-   btn('sceneLine').hidden=!source.audio;btn('aspect').disabled=source.audio
-   btn('projectName').value=source.name;btn('engine').value=info.settings.model
-   if(btn('engine').selectedIndex<0)btn('engine').value='auto'
-   tab('leftTabs','script');director(false);tab('rightTabs','style');conversation()
-   btn('prompt').value='';btn('overlayText').value=''
-   if(!next.plan&&info.settings.autoSpeech&&!source.silent)await speech('auto',true)
-   status();update();seek(0)
-   if(source.missing)notify('Часть материалов перемещена. Выберите аудио или фото заново.')
-   if(!next.plan||next.relinked){schedule();await persist()}
- }catch(e){if(opened&&!plan)await home();message(e)}
- finally{status();refresh()}
+   if(!source.plan){
+     plan.clips=[clip(first)];if(first.actual)plan.clips[0].out=first.actual
+     if(info.settings.autoSpeech&&!first.silent){
+       status('Расставляю субтитры…')
+       await transcribe(first,'auto',true).catch(message)
+     }
+   }
+   plan=normalize(plan,source.media);rows=lines(plan)
+   cursor=0;prev=[];future=[];group=null;selection=plan.clips[0]?.id;index=0
+   document.body.classList.add('loaded');btn('start').hidden=true;$('main').hidden=false
+   btn('projectName').value=source.name;btn('prompt').value='';btn('engine').value=info.settings.model
+   tab('leftTabs','mediaTab');director(false);right('clipTab');conversation();pool()
+   status();tl.reset();update();seek(0)
+   schedule()
+   if(source.legacy)notify('Проект v2 открыт в копии. Оригинал сохранён.')
+ }catch(e){status();if(opened){dirty=false;closeMedia();await home()}message(e)}
+ finally{status()}
 }
 btn('browse').onclick=btn('open').onclick=()=>openMedia()
-btn('recognize').onclick=async()=>{await speech(btn('engine').value);update()}
-window.ondragover=e=>{e.preventDefault();if(!busy&&!$('dialog[open]'))btn('drop').hidden=false}
+async function importMedia(files){
+ if(busy)return []
+ status('Импортирую материалы…')
+ const added=[]
+ try{
+   for(const m of await api.importFiles(files)){
+     await prepare(m);source.media.push(m);added.push(m)
+   }
+   pool();schedule();tab('leftTabs','mediaTab');return added
+ }finally{status()}
+}
+btn('addMedia').onclick=()=>importMedia()
+function pool(){
+ const list=btn('pool');list.replaceChildren()
+ btn('totalFiles').textContent='Файлы · '+source.media.length
+ for(const m of source.media){
+   const box=el('article','asset');box.draggable=true;box.dataset.media=m.id;box.title=m.name+' · перетащите на шкалу'
+   const cover=el('div','poster')
+   if(m.poster){const img=new Image();img.src=m.poster;img.draggable=false;cover.append(img)}
+   else{
+     const bars=el('div','bars')
+     m.peaks.filter((_,i)=>!(i%17)).forEach(a=>{const b=el('i');b.style.height=Math.max(3,86*a)+'%';bars.append(b)})
+     cover.append(bars)
+   }
+   cover.append(el('span','',m.kind==='image'?'Фото':timestamp(m.duration).slice(0,-3)))
+   const add=()=>place(m,total(),m.kind==='audio'?-1:2)
+   cover.append(action('plus','Добавить в конец',add))
+   box.append(cover,el('div','filename',m.name))
+   box.ondblclick=add
+   box.oncontextmenu=async e=>{
+     e.preventDefault()
+     if(source.media[0]===m)return notify('Первый файл задаёт формат проекта')
+     if(plan.clips.some(c=>c.media===m.id))return notify('Сначала уберите фрагменты этого файла со шкалы')
+     if(await question('Убрать «'+m.name+'» из проекта? Файл останется на диске.','Убрать')){
+       source.media.splice(source.media.indexOf(m),1)
+       prev=prev.filter(x=>!x.plan.clips.some(c=>c.media===m.id))
+       future=[];pool();schedule();controls()
+     }
+   }
+   box.ondragstart=e=>{e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-drama',m.id)}
+   list.append(box)
+ }
+}
+function place(m,at,lane){
+ if(m.kind==='audio'&&lane>0)lane=-1
+ if(m.kind==='image'&&lane<0)lane=3
+ const c=clip(m,Math.max(0,at),lane)
+ if(m.kind==='image'&&plan.clips.length)c.scale=.68
+ if(edit(p=>p.clips.push(c),lane<0?'sound':'picture')){select(c.id);seek(c.at);tl.reveal(c)}
+}
+window.ondragover=e=>{e.preventDefault();if(!busy&&!$('dialog[open]')&&e.dataTransfer.types.includes('Files')&&!plan)btn('drop').hidden=false}
 window.ondragleave=e=>{if(!e.relatedTarget)btn('drop').hidden=true}
-window.ondrop=e=>{e.preventDefault();btn('drop').hidden=true;if(e.dataTransfer.files.length&&!$('dialog[open]'))openMedia(api.path(e.dataTransfer.files[0]))}
-function select(i,scroll=false){
- index=i
- const rows=$('#cues').children
- $('.cue.selected')?.classList.remove('selected')
- if(rows[i]){rows[i].classList.add('selected');if(scroll)rows[i].scrollIntoView({block:'nearest'})}
- const c=plan.cues[i]
- $('#times').hidden=!c
- if(c){$('#from').value=c.start.toFixed(3);$('#to').value=c.end.toFixed(3)}
+window.ondrop=e=>{
+ e.preventDefault();btn('drop').hidden=true
+ const files=[...e.dataTransfer.files].map(f=>api.path(f))
+ if(files.length&&!$('dialog[open]'))plan?importMedia(files):openMedia(files)
 }
-function rows(){
- const parent=btn('cues');parent.replaceChildren()
- if(!plan.cues.length)parent.append(el('p','muted','Добавьте фразу кнопкой +, загрузите SRT или запустите распознавание.'))
- plan.cues.forEach((c,i)=>{
-   const row=el('div','cue'),text=el('textarea')
-   const jump=action('',timestamp(c.start).slice(0,7),()=>{seekItem(c);select(i)})
-   jump.title=timestamp(c.start);text.value=c.text;text.rows=1;text.maxLength=500;text.setAttribute('aria-label','Реплика '+(i+1))
-   text.onfocus=()=>{select(i);seekItem(c)}
-   text.oninput=()=>edit(p=>{p.cues[i].text=text.value.replace(/\s*\n\s*/g,' ');delete p.cues[i].starts},'picture',text,true)
-   text.onblur=()=>group=null
-   text.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();text.blur();parent.children[i+1]?.querySelector('textarea').focus()}}
-   row.append(jump,text);parent.append(row)
- })
- select(Math.max(0,locate(plan.cues,video.currentTime)))
+
+
+function right(page){
+ if(page==='script')return tab('leftTabs','script')
+ if(page!=='director')modeTab=page
+ tab('rightTabs',page);btn('director').hidden=page!=='director'
+ btn('rightTabs').hidden=btn('toggleDirector').hidden=page==='director'
+ document.body.classList.toggle('chatwide',page==='director'&&localStorage.wideChat==='1')
 }
-btn('from').onchange=btn('to').onchange=()=>{
- const i=index,start=+btn('from').value,end=+btn('to').value
- if(edit(p=>Object.assign(p.cues[i],{start,end,starts:undefined})))seekItem(plan.cues[i])
-}
-btn('del').onclick=()=>edit(p=>p.cues.splice(index,1))
-btn('add').onclick=()=>{
- video.pause()
- const start=video.currentTime,cues=plan.cues,cur=locate(cues,start)
- const i=cur>=0?cur+1:cues.filter(c=>c.start<start).length
- const end=cur>=0?cues[cur].end:Math.min(start+1,cues[i]?.start??source.duration)
- if(end-start<.08||cur>=0&&start-cues[cur].start<.08)return notify('Сдвиньте курсор немного дальше от границы реплики')
- const ok=edit(p=>{
-   let text='Текст'
-   if(cur>=0){
-     const c=p.cues[cur],parts=c.text.split(' '),j=clamp(Math.round(parts.length*(start-c.start)/(c.end-c.start)),1,Math.max(1,parts.length-1))
-     text=parts.splice(j).join(' ')||text;c.text=parts.join(' ');c.end=start;delete c.starts
-   }
-   p.cues.splice(i,0,{start,end,text})
- })
- if(ok){const input=btn('cues').children[i].querySelector('textarea');input.focus();input.select()}
-}
-function wave(){
- if(!source||!plan)return
- const node=btn('wave'),ctx=node.getContext('2d')
- const active=current()
- btn('edgeStart').style.left=active.at*100/duration()+'%'
- btn('edgeEnd').style.left=active.until*100/duration()+'%'
- const w=node.width=Math.min(16000,node.clientWidth*2),h=node.height=node.clientHeight*2
- const dx=w/duration(),peaks=source.peaks
- function bar(a,b,y,height,color){
-   ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(dx*a,h*y,Math.max(1,dx*(b-a)-3),height*h,6);ctx.fill()
- }
- for(const s of segments(plan.cuts)){
-   bar(s.at,s.until,.31,.67,s.i===part?'#fed2b920':'#ffffff0d')
-   const x0=s.at*dx,x1=s.until*dx
-   ctx.fillStyle=s.volume*plan.voice?'#e4dfeaab':'#ffffff24'
-   for(let x=x0;x<x1-2;x+=5){
-     const t=s.start+(x-x0)/dx,a=Math.max(1,(peaks[Math.floor(t/source.duration*peaks.length)]||0)*h*.28)
-     ctx.fillRect(x,.65*h-a,3,2*a)
-   }
-   ctx.lineWidth=2;ctx.strokeStyle=s.i===part?'#ffc8b475':'#ffffff30'
-   ctx.beginPath();ctx.roundRect(x0+1,h*.31,Math.max(1,x1-x0-4),h*.67,6);ctx.stroke()
-   for(const l of plan.inserts){
-     if(l.start<s.end&&l.end>s.start)bar(s.at+Math.max(0,l.start-s.start),s.at+Math.min(s.end,l.end)-s.start,.01,.075,'#ffb294')
-   }
- }
- for(const c of remap(plan))bar(c.start,c.end,.106,.17,plan.captions?'#ffffff49':'#ffffff1a')
- if(source.music)bar(Math.max(0,plan.offset),duration(),.91,.056,'#a9d8e6')
-}
-timeline.onpointerdown=e=>{video.pause();timeline.setPointerCapture(e.pointerId);timeline.onpointermove(e)}
-timeline.onpointermove=e=>{if(timeline.hasPointerCapture(e.pointerId))seek(duration()*(e.clientX-timeline.getBoundingClientRect().x)/timeline.clientWidth)}
-for(const [id,f] of [['more',1.6],['minus',1/1.6]])btn(id).onclick=()=>{
- zoom=clamp(zoom*f,1,9);timeline.style.width=zoom*100+'%'
- btn('viewport').scrollLeft=timeline.clientWidth*playhead()/duration()-btn('viewport').clientWidth*.5
-}
-new ResizeObserver(wave).observe(timeline)
-for(const field of ['start','end']){
- const edge=btn(field==='start'?'edgeStart':'edgeEnd')
- let origin
- edge.onpointerdown=e=>{
-   e.stopPropagation();video.pause()
-   edge.setPointerCapture(e.pointerId)
-   origin={...current(),clientX:e.clientX,scale:duration()/timeline.clientWidth}
- }
- edge.onpointermove=e=>{
-   if(!origin||!edge.hasPointerCapture(e.pointerId))return
-   const x=origin[field]+(e.clientX-origin.clientX)*origin.scale
-   const a=field==='start'?0:origin.start+.06,b=field==='start'?origin.end-.06:source.duration
-   const time=clamp(Math.round(x*fps())/fps(),a,b)
-   if(Math.abs(time-origin[field])<.00001&&group!==edge)return
-   if(edit(p=>p.cuts[origin.i][field]=time,'cut',edge,true)){
-     video.currentTime=field==='start'?time:Math.max(origin.start,time-1/fps())
-     btn('dur').textContent=timestamp(duration())
-   }
- }
- edge.onlostpointercapture=()=>{origin=null;group=null;update()}
-}
-function fields(c,update){
- const row=el('div','row')
- for(const field of ['start','end']){
-   const input=el('input');input.type='number';input.min=0;input.step=.01;input.value=+c[field].toFixed(3)
-   input.title=(field==='start'?'Начало':'Конец')+' в исходнике, с'
-   input.onchange=()=>update(field,Number(input.value))
-   row.append(input)
- }
- return row
-}
-function jumpPart(i){
- video.pause();seek(segments(plan.cuts)[clamp(i,0,plan.cuts.length-1)].at)
-}
-function removePart(i){
- if(plan.cuts.length<2)return
- if(edit(p=>p.cuts.splice(i,1),'cut'))jumpPart(i)
-}
-function pieces(){
- const list=btn('pieces');list.replaceChildren()
- for(const s of segments(plan.cuts)){
-   const i=s.i,row=el('div','piece'+(part===i?' current':'')),bar=el('div','row')
-   bar.append(action('',(i+1)+' · '+(s.end-s.start).toFixed(2)+' с',()=>jumpPart(i),'jump'))
-   for(const step of [-1,1]){
-     const j=i+step
-     const move=action(step<0?'move-up':'move-down',step<0?'Раньше':'Позже',()=>{
-       if(edit(p=>p.cuts.splice(j,0,...p.cuts.splice(i,1)),'cut'))jumpPart(j)
-     })
-     move.disabled=!plan.cuts[j];bar.append(move)
-   }
-   const del=action('trash','Удалить фрагмент',()=>removePart(i));del.disabled=plan.cuts.length===1
-   bar.append(action(s.volume?'volume-2':'volume-x','Звук фрагмента',()=>edit(p=>p.cuts[i].volume=s.volume?0:1,'sound')),del)
-   row.append(bar,fields(s,(key,v)=>{if(edit(p=>p.cuts[i][key]=v,'cut'))jumpPart(i)}))
-   list.append(row)
- }
-}
-btn('removePiece').onclick=()=>removePart(part)
-for(const name of ['in','out','reset','split'])btn(name).onclick=()=>{
- video.pause()
- const t=video.currentTime,i=part
- if(edit(p=>{
-   const c=p.cuts[i]
-   if(name==='reset')p.cuts=makePlan(source.duration).cuts
-   else if(name==='split')p.cuts.splice(i,1,{...c,end:t},{...c,start:t})
-   else c[name==='in'?'start':'end']=t
- },'cut')){
-   tab('leftTabs','cut')
-   jumpPart(name==='reset'?0:name==='split'?i+1:i)
-   btn('pieces').children[part]?.scrollIntoView({block:'nearest'})
- }
-}
-btn('deSilence').onclick=()=>{
- const gaps=source.gaps.filter(g=>g.end-g.start>=+btn('minPause').value)
- const before=duration()
- if(!gaps.length)return notify('Пауз такой длины нет')
- if(edit(p=>p.cuts=autoCut(p.cuts,gaps),'cut')){jumpPart(0);notify('Убрано '+(before-duration()).toFixed(2)+' с')}
-}
-styles.forEach((name,i)=>{
- const b=action('',[1,2,4,6,8].includes(i)?name.toUpperCase():name,()=>edit(p=>p.style=i))
- b.style.fontFamily=fonts[i];btn('styles').append(b)
- btn('scene').add(new Option(scenes[i],i))
-})
-choices(btn('font'),typefaces.map(f=>[f,f?f.split('-').map(x=>x[0].toUpperCase()+x.slice(1)).join(' '):'Шрифт стиля']),'')
-all('#font option').forEach(node=>node.style.fontFamily=node.value||'onest')
-choices(btn('aspect'),Object.entries(aspects),'original')
-choices(btn('effect'),Object.entries(effects),'title')
-btn('caps').onclick=()=>edit(p=>p.force=!p.force)
-btn('showText').onclick=()=>edit(p=>p.captions=!p.captions)
-for(const k of ['scene','aspect','font','weight','color','offset','enhance']){
- const node=btn(k)
- node.onchange=()=>edit(p=>p[k]=k==='enhance'?node.checked:['scene','weight','offset'].includes(k)?+node.value:node.value,['offset','enhance'].includes(k)?'sound':'picture')
-}
-const sliders=['size','y','voice','musicGain']
-for(const k of sliders){
- const node=btn(k)
- node.oninput=()=>edit(p=>p[k]=(k==='y'?100-node.value:+node.value)/100,['voice','musicGain'].includes(k)?'sound':'picture',node,true)
- node.onchange=()=>group=null
-}
-function inspector(){
- for(const k of ['scene','font','color','weight','aspect','offset'])btn(k).value=plan[k]
- btn('caps').classList.toggle('on',plan.force);btn('enhance').checked=plan.enhance
- btn('showText').innerHTML=icon(plan.captions?'eye':'eye-off')
- btn('font').style.fontFamily=plan.font||'onest'
- all('#styles button').forEach((b,i)=>b.classList.toggle('on',i===plan.style))
- for(const k of sliders){
-   const node=btn(k);node.value=Math.round((k==='y'?1-plan.y:plan[k])*100);node.nextElementSibling.textContent=node.value+'%'
- }
- btn('engine').title=plan.engine||'Модель распознавания'
- btn('trackOpts').hidden=btn('removeTrack').hidden=!source.music
- btn('music').innerHTML=icon('music')
- btn('music').append(source.music?decodeURIComponent(source.music.split('/').at(-1)):'Добавить аудио')
- btn('photoPick').innerHTML=icon('image')+(image?'Заменить фото':'Выбрать фото')
- btn('recognize').disabled=btn('deSilence').disabled=!!source.silent
+for(const b of all('#rightTabs button'))b.onclick=()=>right(b.dataset.page)
+const tl=timeline({state:()=>({p:plan,total:plan?total():0,selection,cursor,media,rows,playing}),select,seek,pause,edit,remove,place,importMedia,change:right})
+function select(key,refresh=true){
+ selection=key
+ if(!refresh)return
+ if(btn('director').hidden)right(chosen()?'graphics':modeTab==='grade'?'grade':'clipTab')
+ inspector();controls();tl.render();bounds()
 }
 function update(){
  if(!plan)return
- part=clamp(part,0,plan.cuts.length-1)
- const c=current()
- if(video.currentTime<c.start||video.currentTime>c.end)video.currentTime=c.start
- btn('dur').textContent=timestamp(duration())
- controls();sizeScreen();inspector();rows();pieces();layers();wave();refresh()
+ for(const [key,v] of players)if(!plan.clips.some(c=>c.id===key)){
+   v.pause();v.onseeked=v.onloadeddata=null;players.delete(key)
+ }
+ if(!selected()&&!chosen())selection=plan.clips[0]?.id
+ cursor=clamp(cursor,0,total());controls();stageSize();textRows();inspector();tl.render();seek(cursor)
 }
-const isPhoto=type=>['photo','cover'].includes(type)
-const hasText=type=>['title','tag','poster'].includes(type)
-btn('effect').onchange=()=>{
- const type=btn('effect').value
- btn('photoPick').hidden=!isPhoto(type);btn('overlayText').hidden=!hasText(type)
- btn('effectDuration').value=type==='flash'?.18:type==='pulse'?.55:1.25
+function split(){
+ pause()
+ let c=selected()
+ if(!c||!active(c,cursor))c=visible(cursor).at(-1)||plan.clips.find(c=>active(c,cursor))
+ let key
+ if(edit(p=>{key=cut(p,c?.id,cursor)},'cut'))select(key)
 }
-btn('effect').onchange()
-function layers(){
- const list=btn('layers');list.replaceChildren()
- plan.inserts.forEach((l,i)=>{
-   const box=el('div','layer'),bar=el('div','row')
-   bar.append(action('',effects[l.type]+' · '+timestamp(l.start),()=>seekItem(l),'jump'),action('trash','Удалить',()=>edit(p=>p.inserts.splice(i,1))))
-   box.append(bar)
-   if(hasText(l.type)){
-     const text=el('input');text.maxLength=130;text.value=l.text;text.onchange=()=>edit(p=>p.inserts[i].text=text.value);box.append(text)
+function remove(){
+ const c=selected(),g=chosen()
+ if(!c&&!g)return
+ pause()
+ edit(p=>{const list=g?p.graphics:p.clips;list.splice(list.findIndex(x=>x.id===selection),1)},g?'picture':c.lane<0?'sound':'cut')
+}
+btn('split').onclick=split;btn('removePiece').onclick=remove
+btn('duplicate').onclick=()=>{
+ const g=chosen(),c=selected(),key=id()
+ if(edit(p=>{if(g)p.graphics.push({...g,id:key,start:g.end,end:g.end*2-g.start})
+ else p.clips.push({...c,id:key,at:end(c)})},g?'picture':c.lane<0?'sound':'cut')){
+   select(key);seek(g?g.end+.12:end(c));tl.reveal(chosen()||selected())
+ }
+}
+btn('restorePiece').onclick=()=>withClip(c=>{c.in=0;c.out=media(c.media).kind==='image'?3:media(c.media).duration},'cut')
+btn('deSilence').onclick=()=>{
+ let key
+ if(edit(p=>key=removePauses(p,selection,media(selected()?.media),+btn('minPause').value),'cut')){select(key);seek(selected().at)}
+}
+function bounds(){
+ const c=selected(),g=chosen(),box=btn('bounds'),t=cursor
+ const show=g&&t>=g.start&&t<g.end||c?.lane>0&&active(c,t)&&!plan.hidden.includes(c.lane)&&(c.lane!==2||c.scale!==1||media(c.media).kind==='image')
+ box.hidden=!show||playing||busy
+ if(box.hidden)return
+ const o=g||c,[W,H]=g?artSize(canvas.width,canvas.height,g):geometry(c)
+ Object.assign(box.style,{left:o.x*100+'%',top:o.y*100+'%',width:W/canvas.width*100+'%',height:H/canvas.height*100+'%',transform:'translate(-50%,-50%) rotate('+o.rotation+'deg)'})
+}
+const screen=btn('screen')
+const relative=e=>{const r=screen.getBoundingClientRect();return [(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height]}
+screen.onpointerdown=e=>{
+ if(!plan||e.button!==0)return
+ pause()
+ const [x,y]=relative(e)
+ const hit=o=>{
+   const [w,h]=o.nodes?artSize(canvas.width,canvas.height,o):geometry(o)
+   return Math.abs(x-o.x)<w/canvas.width*.51&&Math.abs(y-o.y)<h/canvas.height*.55
+ }
+ const g=plan.graphics.findLast(g=>cursor>=g.start&&cursor<g.end&&hit(g))
+ const o=e.target.matches('#bounds i')?chosen()||selected():g||visible(cursor).findLast(hit)
+ if(!o)return
+ select(o.id);stageDrag={x,y,o,art:!!o.nodes,scale:e.target.matches('#bounds i')};screen.setPointerCapture(e.pointerId)
+}
+screen.onpointermove=e=>{
+ const d=stageDrag;if(!d||!screen.hasPointerCapture(e.pointerId))return
+ const [x,y]=relative(e)
+ if(!d.moved&&Math.hypot(x-d.x,y-d.y)<.005)return
+ d.moved=true
+ const snap=q=>Math.abs(q-.5)<.013&&!e.altKey?.5:clamp(q,-.5,1.5)
+ edit(p=>{
+   const o=(d.art?p.graphics:p.clips).find(c=>c.id===d.o.id)
+   if(d.scale)o.scale=clamp(d.o.scale*Math.hypot(x-o.x,y-o.y)/Math.max(.001,Math.hypot(d.x-o.x,d.y-o.y)),.04,5)
+   else{o.x=snap(d.o.x+x-d.x);o.y=snap(d.o.y+y-d.y)}
+ },'picture',d,true)
+}
+screen.onlostpointercapture=()=>{stageDrag=null;group=null;inspector()}
+function highlight(){
+ const i=locate(rows,cursor)
+ if(i>=0&&i!==index)focusRow(i,true)
+}
+function focusRow(i,scroll=false){
+ index=i;const r=rows[i]
+ $('.cue.selected')?.classList.remove('selected')
+ const row=btn('cues').children[i];row?.classList.add('selected')
+ if(scroll&&!btn('script').hidden)row?.scrollIntoView({block:'nearest'})
+ btn('times').hidden=!r
+ if(r){
+   btn('from').value=r.start.toFixed(3);btn('to').value=r.end.toFixed(3)
+ }
+}
+function textRows(){
+ const list=btn('cues');list.replaceChildren()
+ for(const [i,r] of rows.entries()){
+   const box=el('div','cue'),input=el('textarea')
+   const go=()=>{pause();selection=r.clip;seek(r.start+Math.min(.15,(r.end-r.start)/2));focusRow(i);tl.render();inspector()}
+   input.value=r.text;input.rows=1;input.maxLength=500;input.onfocus=go
+   input.oninput=()=>edit(p=>{const v=p.scripts[r.media][r.index];v.text=input.value.replace(/\n/g,' ');delete v.starts},'picture',input,true)
+   input.onblur=()=>{group=null;if(!input.value.trim())textRows()}
+   box.append(action('',timestamp(r.start).slice(0,7),go),input);list.append(box)
+ }
+ if(!rows.length)list.append(el('p','muted','Выберите клип на шкале и нажмите ↻ для распознавания или + для новой фразы.'))
+ focusRow(Math.max(0,locate(rows,cursor)))
+}
+btn('del').onclick=()=>{const r=rows[index];if(r)edit(p=>p.scripts[r.media].splice(r.index,1))}
+btn('from').onchange=btn('to').onchange=()=>{
+ const r=rows[index],c=plan.clips.find(c=>c.id===r.clip)
+ const a=+btn('from').value,b=+btn('to').value
+ if(a<c.at-.001||b>end(c)+.001||!edit(p=>Object.assign(p.scripts[r.media][r.index],{start:mediaClock(c,a),end:Math.min(c.out,c.in+b-c.at),starts:undefined})))focusRow(index)
+}
+btn('add').onclick=()=>{
+ const c=selected()
+ if(!c||!active(c,cursor))return notify('Выберите клип под курсором')
+ const start=mediaClock(c,cursor)
+ if(edit(p=>{
+   const cues=p.scripts[c.media]??=[],i=cues.findIndex(x=>x.end>start),r=cues[i]
+   const split=r&&r.start<=start,b=split?r.end:Math.min(c.out,r?.start??c.out,start+1.5)
+   if(b-start<.05||split&&start-r.start<.05)throw Error('Сдвиньте курсор внутри фразы')
+   let text='Текст'
+   if(split){const words=r.text.split(' ');text=words.splice(Math.ceil(words.length/2)).join(' ')||text;r.text=words.join(' ');r.end=start;delete r.starts}
+   cues.splice(i===-1?cues.length:split?i+1:i,0,{start,end:b,text})
+ })){seek(cursor+.012);const t=btn('cues').children[index]?.querySelector('textarea');t?.focus();t?.select()}
+}
+btn('recognize').onclick=async()=>{
+ const m=media(selected()?.media)
+ if(!m||m.silent)return notify('Выберите клип со звуком')
+ status('Распознаю '+m.name)
+ try{await transcribe(m,btn('engine').value)}finally{status();update()}
+}
+function slider(title,min,max,step,value,fn,units=''){
+ const label=el('label','slider'),r=el('input'),out=el('output')
+ Object.assign(r,{type:'range',min,max,step,value});out.textContent=(+r.value)+units
+ r.oninput=()=>{out.textContent=r.value+units;fn(+r.value,r)}
+ r.onchange=()=>{group=null;inspector()};label.append(title,r,out);return label
+}
+function withClip(fn,scope='picture',k=null){
+ if(!selected())return
+ return edit(p=>fn(p.clips.find(c=>c.id===selection)),scope,k,!!k)
+}
+function withArt(fn,k=null){return edit(p=>fn(p.graphics.find(c=>c.id===selection)),'picture',k,!!k)}
+function transformFields(o,change){
+ const box=el('div','formCard')
+ const row=el('div','row heading')
+ row.append(el('b','','Положение'),action('rotate-ccw','Сбросить',()=>change(x=>Object.assign(x,{x:.5,y:.5,scale:1,rotation:0,opacity:1}))))
+ box.append(row)
+ for(const [k,name,min,max,f] of [['scale','Масштаб',4,300,100],['x','X',-50,150,100],['y','Y',-50,150,100],['rotation','Угол',-180,180,1],['opacity','Видимость',0,100,100]]){
+   box.append(slider(name,min,max,1,Math.round(o[k]*f),(v,r)=>change(x=>x[k]=v/f,r),f===1?'°':'%'))
+ }
+ return box
+}
+function clipFields(){
+ const box=btn('inspected'),c=selected();box.replaceChildren()
+ btn('deSilence').disabled=!c||media(c.media).silent
+ if(!c)return box.append(el('p','muted','Выберите фрагмент на таймлайне'))
+ const m=media(c.media)
+ const title=el('div','cliptitle')
+ title.append(el('b','',m.name),el('small','',timestamp(c.out-c.in)+' · '+(c.lane>0?'V':'A')+Math.abs(c.lane)))
+ box.append(title)
+ const row=el('div','row rangeFields')
+ for(const field of ['in','out']){
+   const label=el('div'),input=el('input')
+   Object.assign(input,{type:'number',step:.01,min:0,value:+c[field].toFixed(3)})
+   input.onchange=()=>{if(!withClip(v=>v[field]=+input.value,'cut'))clipFields()}
+   label.append(el('small','',field==='in'?'Вход, с':'Выход, с'),input);row.append(label)
+ }
+ box.append(row)
+ if(!m.silent){
+   const audio=el('div','formCard')
+   audio.append(slider('Громкость',0,100,1,Math.round(c.volume*100),(v,k)=>withClip(o=>o.volume=v/100,'sound',k),'%'))
+   if(c.lane>0)audio.append(action('link-2-off','Отделить звук',()=>{
+     let key
+     if(edit(p=>key=detach(p,p.clips.find(x=>x.id===selection)),'sound')){select(key);tl.reveal(selected())}
+   },'frost withLabel'))
+   audio.append(action(c.caption?'captions':'captions-off',c.caption?'Скрыть реплики':'Включить реплики',()=>withClip(v=>v.caption=!v.caption),'withLabel'))
+   box.append(audio)
+ }
+ if(c.lane>0){
+   const fit=el('div','seg row')
+   for(const [k,label] of [['contain','Вписать'],['cover','Заполнить']])fit.append(action('',label,()=>withClip(v=>{v.fit=k;v.scale=1;v.x=v.y=.5} ),k===c.fit?'active':''))
+   box.append(fit,transformFields(c,(fn,key)=>withClip(fn,'picture',key)))
+ }
+ for(const [k,title] of [['fadeIn','Появление'],['fadeOut','Затухание']])box.append(slider(title,0,Math.min(5,c.out-c.in),.05,c[k],(v,r)=>withClip(o=>o[k]=v,c.lane<0?'sound':'cut',r),'с'))
+}
+function inspector(){
+ if(!plan)return
+ btn('aspect').value=plan.aspect;btn('sceneLine').hidden=source.media[0]?.kind!=='audio'
+ btn('caps').classList.toggle('on',plan.force);btn('enhance').checked=plan.enhance
+ btn('showText').innerHTML=icon(plan.captions?'eye':'eye-off')
+ for(const k of ['font','weight','color','scene'])btn(k).value=plan[k]
+ btn('font').style.fontFamily=plan.font||'onest'
+ for(const k of ['size','y','voice']){
+   const r=btn(k);r.value=Math.round(100*(k==='y'?1-plan.y:plan[k]));r.nextElementSibling.textContent=r.value+'%'
+ }
+ all('#styles button').forEach((b,i)=>b.classList.toggle('on',i===plan.style))
+ clipFields();gradeFields();artFields();scope()
+}
+choices(btn('aspect'),Object.entries(aspects),'original')
+choices(btn('font'),typefaces.map(f=>[f,f?f.split('-').map(x=>x[0].toUpperCase()+x.slice(1)).join(' '):'Шрифт стиля']),'')
+all('#font option').forEach(b=>b.style.fontFamily=b.value||'onest')
+for(const [i,name] of styles.entries()){
+ const b=action('',[1,2,4,6,8].includes(i)?name.toUpperCase():name,()=>edit(p=>{p.style=i;p.captions=true}))
+ b.style.fontFamily=fonts[i];btn('styles').append(b);btn('scene').add(new Option(scenes[i],i))
+}
+for(const k of ['font','weight','scene','color','aspect','enhance']){
+ const r=btn(k)
+ r.onchange=()=>edit(p=>p[k]=k==='enhance'?r.checked:['weight','scene'].includes(k)?+r.value:r.value,k==='enhance'?'sound':'picture')
+}
+btn('showText').onclick=()=>edit(p=>p.captions=!p.captions)
+btn('caps').onclick=()=>edit(p=>p.force=!p.force)
+for(const k of ['voice','size','y']){
+ const r=btn(k)
+ r.oninput=()=>{r.nextElementSibling.textContent=r.value+'%';edit(p=>p[k]=(k==='y'?100-r.value:+r.value)/100,k==='voice'?'sound':'picture',r,true)}
+ r.onchange=()=>group=null
+}
+
+function artFields(){
+ const box=btn('selectedArt'),g=chosen();box.replaceChildren()
+ if(!g)return
+ const row=el('div','row heading')
+ row.append(el('b','',g.type==='diagram'?'Схема · '+g.nodes.length:'Вставка'),action('save','В мои пресеты',()=>saveArt(g)),action('trash','Удалить',remove))
+ box.append(row)
+ const inputs=el('div','stack')
+ const name=el('input');name.value=g.text;name.maxLength=140;name.placeholder='Текст'
+ name.oninput=()=>withArt(v=>v.text=name.value,name);name.onblur=()=>group=null
+ inputs.append(name)
+ for(const [i,n] of g.nodes.entries()){
+   if(n.type!=='text'&&n.type!=='number')continue
+   const field=el('input');field.value=n.text;field.maxLength=100
+   field.oninput=()=>withArt(v=>v.nodes[i].text=field.value,field);field.onblur=()=>group=null;inputs.append(field)
+ }
+ box.append(inputs,slider('Длина',.1,Math.max(8,g.end-g.start),.05,g.end-g.start,(x,k)=>withArt(v=>v.end=v.start+x,k),'с'))
+ if(g.nodes.length){
+   const palette=el('div','row swatches')
+   for(const color of [...new Set(g.nodes.map(n=>n.color))].slice(0,7)){
+     const pick=el('input');pick.type='color';pick.value=color
+     pick.onchange=()=>withArt(v=>v.nodes.forEach(n=>{if(n.color===color)n.color=pick.value}))
+     palette.append(pick)
    }
-   box.append(fields(l,(k,v)=>edit(p=>p.inserts[i][k]=v)));list.append(box)
- })
+   box.append(palette)
+ }
+ box.append(transformFields(g,withArt))
 }
-btn('put').onclick=()=>{
- const type=btn('effect').value,start=video.currentTime,end=Math.min(current().end,start+(+btn('effectDuration').value))
- const text=hasText(type)?btn('overlayText').value.trim():''
- if(hasText(type)&&!text)return btn('overlayText').focus()
- if(isPhoto(type)&&!image)return notify('Сначала выберите фото')
- const item={type,start,end,text}
- if(edit(p=>p.inserts.push(item))){seekItem(item);btn('overlayText').value=''}
+function saveArt(g){
+ shelfArt.unshift(structuredClone(g));shelfArt.length=Math.min(36,shelfArt.length)
+ localStorage.art=JSON.stringify(shelfArt);effects();notify('Сохранено в «Мои вставки»')
 }
-async function asset(kind,remove=false){
- video.pause()
- const url=await api.asset(kind,remove)
- if(url===undefined||source[kind]===url)return
- const visible=kind==='music'||plan.inserts.some(x=>isPhoto(x.type))
- edit(()=>{},visible?(kind==='music'?'sound':'picture'):null,null,false,true)
- source[kind]=url
- if(kind==='photo')await setPhoto(url)
- else setBed(url)
- schedule();update()
+function addArt(g){
+ pause()
+ const key=id(),a=Math.min(cursor,Math.max(0,total()-.35))
+ if(edit(p=>p.graphics.push({...g,id:key,start:a,end:Math.min(Math.max(a+.1,total()),a+g.end-g.start)}))){
+   select(key);seek(a+.25);tl.reveal(chosen());btn('graphics').scrollTop=0
+ }
 }
-btn('photoPick').onclick=()=>asset('photo')
-btn('music').onclick=()=>asset('music')
-btn('removeTrack').onclick=()=>asset('music',true)
-btn('replaceTrack').onclick=()=>edit(p=>{p.voice=0;p.musicGain=1},'sound')
+function effects(){
+ for(const [node,items,saved] of [[btn('effects'),templates.map(t=>graphic({...craft(t),id:id()})),false],[btn('libraryArt'),shelfArt,true]]){
+   node.replaceChildren()
+   if(saved&&items.length)node.append(el('h2','','Мои вставки'))
+   items.forEach((g,i)=>{
+     const b=action('',saved?g.text:templates[i][0],()=>addArt(g),'tile')
+     const c=el('canvas');c.width=320;c.height=178
+     b.prepend(c)
+     const x=c.getContext('2d')
+     const paintTile=k=>{
+       x.clearRect(0,0,c.width,c.height)
+       renderGraphic(x,g.start+k*(g.end-g.start),{...g,x:.5,y:.5,scale:.9},plan||empty())
+     }
+     paintTile(.56)
+     let raf
+     b.onmouseenter=()=>{
+       if(!info.settings.motion)return
+       const start=performance.now()
+       const draw=t=>{paintTile(((t-start)%1850)/1850);raf=requestAnimationFrame(draw)}
+       raf=requestAnimationFrame(draw)
+     }
+     b.onmouseleave=()=>{cancelAnimationFrame(raf);paintTile(.56)}
+     if(saved){
+       const del=el('i');del.innerHTML=icon('x');del.title='Убрать из моих вставок'
+       del.onclick=e=>{e.stopPropagation();shelfArt.splice(i,1);localStorage.art=JSON.stringify(shelfArt);effects()}
+       b.append(del)
+     }
+     node.append(b)
+   })
+ }
+}
+function gradeFields(){
+ const c=selected(),choice=btn('gradeTarget')
+ choice.options[1].disabled=!c||c.lane<0
+ if(choice.options[1].disabled)choice.value='all'
+ const target=p=>choice.value==='all'?p:p.clips.find(o=>o.id===selection)
+ const values=target(plan).grade
+ const box=btn('tune');box.replaceChildren()
+ for(const [k,name] of Object.entries({exposure:'Экспозиция',contrast:'Контраст',saturation:'Насыщенность',warmth:'Тепло',tint:'Оттенок',fade:'Дымка'})){
+   box.append(slider(name,k==='fade'?0:-100,100,1,values[k],(v,r)=>edit(p=>target(p).grade[k]=v,'picture',r,true)))
+ }
+ const grid=btn('looks');grid.replaceChildren()
+ const poster=media(c?.media)?.poster||source.media.find(m=>m.poster)?.poster||'../assets/hero.webp'
+ const set=v=>edit(p=>target(p).grade=grade(v))
+ btn('resetColor').onclick=()=>set({})
+ for(const [name,v] of [...looks,...localLooks]){
+   const b=action('',name,()=>set(v),'tile'+(equal(grade(v),values)?' on':''))
+   const img=new Image();img.src=poster;img.style.filter=filter(v);b.prepend(img)
+   if(v.warmth||v.tint){const glass=el('i','tint');glass.style.background=v.tint?'#ff3dcc55':v.warmth>0?'#ff8e3488':'#347aff66';b.append(glass)}
+   grid.append(b)
+ }
+ btn('saveLook').onclick=()=>{
+   localLooks.unshift(['Мой цвет '+(localLooks.length+1),values]);localStorage.looks=JSON.stringify(localLooks.slice(0,30));gradeFields()
+ }
+}
+btn('gradeTarget').onchange=gradeFields
 function director(open){
- if(open)tab('rightTabs','director')
- else tab('rightTabs',btn('rightTabs').querySelector('.active')?.dataset.page||'style')
- btn('rightTabs').hidden=open;btn('director').hidden=!open
- btn('toggleDirector').innerHTML=open?icon('arrow-left')+'К инструментам':icon('sparkles')+'Монтаж с '+(btn('provider').value==='giga'?'GigaChat':'Codex')
- if(open)btn('prompt').focus()
+ right(open?'director':modeTab)
+ if(open){btn('prompt').focus();conversation()}
 }
-btn('toggleDirector').onclick=()=>director(btn('director').hidden)
+btn('toggleDirector').onclick=()=>director(true);btn('closeChat').onclick=()=>director(false)
+btn('expandChat').onclick=()=>localStorage.wideChat=document.body.classList.toggle('chatwide')?'1':'0'
+btn('makeArt').onclick=()=>{director(true);btn('task').value='motion';scope()}
+let vision=false
+btn('vision').onclick=()=>{vision=!vision;scope()}
+function scope(){
+ const m=media(selected()?.media),name=chosen()?.text||m?.name
+ btn('scope').textContent=timestamp(cursor)+'  ·  '+(name||'Весь монтаж')
+ const can=btn('task').value!=='image'&&btn('provider').value==='codex'
+ btn('vision').hidden=!can;btn('vision').classList.toggle('on',vision)
+ btn('prompt').placeholder=({motion:'Что объяснить в кадре?',image:'Опишите изображение…',edit:'Что изменить в монтаже?'})[btn('task').value]
+}
+btn('provider').addEventListener('change',scope)
+btn('task').onchange=()=>{if(btn('task').value==='image'){btn('provider').value='codex';btn('provider').dispatchEvent(new Event('change'))}scope()}
 function conversation(){
+ if(!source)return
  const list=btn('conversation');list.replaceChildren()
- const entries=source.history.slice(-16)
- if(!entries.length)entries.push({text:'Опишите монтаж. Я могу нарезать речь, поменять титры и расставить вставки. Результат можно отменить.'})
- for(const {text,me} of entries)list.append(el('div','bubble '+(me?'me':'reply'),text))
+ if(!source.history.length&&!pending){
+   const intro=el('article','intro')
+   const glyph=el('span');glyph.innerHTML=icon('sparkles')
+   intro.append(glyph,el('h2','','Что смонтируем?'),el('p','','Можно нарезать речь, нарисовать схему или создать кадр.'))
+   list.append(intro)
+ }
+ for(const v of source.history.slice(-18)){
+   const box=el('div','bubble '+(v.me?'me':'reply'))
+   if(!v.me)box.append(el('b','by',v.provider||'Монтаж'))
+   box.append(el('div','',v.text))
+   if(v.media&&media(v.media)?.poster){const im=new Image();im.src=media(v.media).poster;box.append(im)}
+   for(const key of v.graphics||[]){
+     const g=plan.graphics.find(g=>g.id===key)
+     if(g)box.append(action('layers',timestamp(g.start).slice(0,5)+' · '+g.text,()=>{select(key);seek(g.start+(g.end-g.start)*.72);director(false);right('graphics')},'chip'))
+   }
+   list.append(box)
+ }
+ if(pending?.source===source)list.append(el('div','bubble me',pending.request))
+ btn('working').hidden=!pending
+ btn('ask').disabled=!!pending
+ btn('quick').hidden=!!source.history.length||!!pending
  list.scrollTop=list.scrollHeight
 }
-for(const chip of all('#quick button'))chip.onclick=()=>{btn('prompt').value=chip.textContent;btn('prompt').focus()}
+for(const [i,b] of all('#quick button').entries())b.onclick=()=>{
+ btn('prompt').value=i===1?'Нарисуй анимированные схемы по смыслу речи по всему ролику.':b.textContent
+ btn('task').value=i===1?'motion':'edit';scope();btn('prompt').focus()
+}
 btn('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();btn('ask').click()}}
-let requesting=false
+btn('stopChat').onclick=()=>{if(pending){pending.cancel=true;api.cancelRequest();btn('workText').textContent='Останавливаю…'}}
+function contextNow(){
+ return context(plan,source.media,selection,cursor,source.history)
+}
+function applyActions(actions,art=false){
+ const result=apply(plan,source.media,actions,art)
+ if(art&&actions.some(a=>a.op==='graphic')&&!result.graphics.some(g=>g.type==='diagram'&&g.nodes.length>=3&&!plan.graphics.find(x=>x.id===g.id)))throw Error('Получена слишком простая вставка. Уточните, что показать на схеме.')
+ return edit(p=>Object.assign(p,result),'assistant')
+}
 btn('ask').onclick=async()=>{
- const provider=btn('provider').value,request=btn('prompt').value.trim()
+ if(pending||busy)return
+ const request=btn('prompt').value.trim()
+ const autoImage=btn('task').value==='edit'&&/(сгенерир|создай|нарисуй).{0,27}(картинк|фото|изображени|иллюстрац)/iu.test(request)
+ const task=autoImage?'image':btn('task').value,provider=task==='image'?'codex':btn('provider').value
  if(!request)return btn('prompt').focus()
  if(provider==='giga'?!info.gigaChat:!signedIn)return preferences('connectTab')
- if(info.settings.extraConsent&&!await question('Отправить запрос, текст, тайминги и параметры монтажа в '+(provider==='giga'?'GigaChat':'Codex')+'? Медиа останутся на компьютере.','Отправить'))return
- cancel=false;requesting=true;status('Собираю монтаж…',true)
+ const attach=vision&&provider==='codex'&&task!=='image'
+ if((info.settings.extraConsent||attach)&&!await question((attach?'Вместе с текстом будет отправлен текущий кадр. ':'')+'Передать запрос в '+(provider==='giga'?'GigaChat':'Codex')+'?','Отправить'))return
+ const onlyArt=task==='motion'||(/график|моуш[еэ]н|схем|инфограф|вставк/iu.test(request)&&!/нареж|выреж|удали пауз|сократ|обреж|звук|субтит|цветокор/iu.test(request))
+ const job=pending={request,source,rev:revision,at:cursor}
+ btn('workText').textContent=task==='image'?'Создаю изображение…':onlyArt?'Рисую графику…':'Собираю монтаж…'
+ btn('prompt').value='';conversation();const before=total()
  try{
-   const res=await api.suggest({provider,request,plan,duration:source.duration,styles,scenes,typefaces,effects,gaps:source.gaps,photo:!!image})
-   if(cancel)return
-   const next=structuredClone(plan)
-   for(const k of ['style','scene','size','y','force','font','cuts','inserts'])if(res[k]!==undefined)next[k]=res[k]
-   if(res.cues?.length)next.cues=res.cues.map(c=>{
-     const old=plan.cues.find(x=>x.text===c.text&&x.start===c.start&&x.end===c.end)
-     return old||{text:c.text,start:c.start,end:c.end}
-   })
-   const safe=verify(next,source.duration)
-   if(!image&&safe.inserts.some(x=>isPhoto(x.type)))throw Error('Для этого монтажа выберите фотографию во «Вставках»')
-   const was=duration()
-   status()
-   const changed=edit(p=>Object.assign(p,safe),'assistant')
-   const text=changed?String(res.summary||'Монтаж применён.').slice(0,350)+'\n'+was.toFixed(1)+' → '+duration().toFixed(1)+' с · фрагментов '+plan.cuts.length+' · вставок '+plan.inserts.length:'В этом варианте нет изменений.'
-   source.history.push({me:true,text:request},{me:false,text});conversation();schedule()
-   btn('prompt').value=''
-   if(changed){seek(0);tab('leftTabs','cut');toggle()}
- }catch(e){if(!cancel)message(e)}
- finally{requesting=false;status();refresh()}
+   const result=task==='image'?await api.generate(request):await api.suggest({request,provider,onlyArt,context:contextNow(),fonts:typefaces,styles,frame:attach?thumbnail(880):null})
+   if(job.cancel||source!==job.source||!result)return
+   while(busy&&source===job.source&&!job.cancel)await new Promise(r=>setTimeout(r,180))
+   if(job.cancel||source!==job.source)return
+   if(revision!==job.rev&&!await question('Вы изменили монтаж во время запроса. Применить ответ к текущей версии?','Применить'))return
+   let text='',art=[],file
+   if(task==='image'){
+     const m=await prepare(result);source.media.push(m);pool();tab('leftTabs','mediaTab')
+     const at=Math.min(job.at,Math.max(0,total()-.5)),c=clip(m,at,Math.min(8,Math.max(3,...plan.clips.map(c=>c.lane+1))))
+     c.out=Math.max(.5,Math.min(2.6,total()-at));c.fadeIn=.16;c.fadeOut=.14;c.scale=.84
+     edit(p=>p.clips.push(c),'assistant');select(c.id);seek(c.at+.28);tl.reveal(c)
+     text='Добавлено в медиа и на V'+c.lane+' · '+timestamp(at);file=m.id
+   }else{
+     const prior=plan
+     const changed=applyActions(result.actions,onlyArt)
+     art=plan.graphics.filter(g=>!prior.graphics.some(x=>equal(x,g))).map(g=>g.id)
+     text=changed?String(result.summary||'Готово').slice(0,440):'Подходящих изменений нет.'
+     if(changed){
+       if(Math.abs(before-total())>.01)text+='\n'+before.toFixed(1)+' → '+total().toFixed(1)+' с'
+       pause()
+       if(art.length){
+         const saved=/сохран[иь].{0,34}(пресет|шаблон)|добавь.{0,25}в (пресеты|мои вставки)/iu.test(request)
+         if(saved)for(const key of art)saveArt(plan.graphics.find(g=>g.id===key))
+         const changed=art.map(k=>plan.graphics.find(g=>g.id===k))
+         const elements=changed.reduce((n,g)=>n+g.nodes.length,0)
+         text='Вставок · '+art.length+(elements?'    Слоёв · '+elements:'')+(saved?'\nСохранено в «Мои вставки».':'')
+       }
+       if(art.length){select(art[0]);const a=chosen();seek(a.start+(a.end-a.start)*.72);tl.reveal(a)}
+       else seek(Math.min(cursor,total()))
+     }
+   }
+   source.history.push({me:true,text:request},{text,graphics:art,media:file,provider:provider==='giga'?'GigaChat':'Codex'});schedule()
+ }catch(e){if(!job.cancel&&source===job.source){message(e);btn('prompt').value=request}}
+ finally{pending=null;conversation()}
 }
-btn('cancel').onclick=()=>{cancel=true;btn('operation').textContent='Останавливаю…';if(requesting)api.cancelRequest()}
+
+
 btn('save').onclick=async()=>{
  const {engine,assistant,manual,edits,...copy}=plan
- if(await api.save('json',JSON.stringify({version:2,duration:source.duration,plan:copy},null,2)))notify('Монтаж сохранён',true)
+ if(await api.save('json',JSON.stringify({version:3,media:source.media.map(({id,name,duration})=>({id,name,duration})),plan:copy},null,2)))notify('План сохранён',true)
 }
 btn('restore').onclick=async()=>{
- const data=await api.restore()
- if(!data)return
- const d=source.duration
- if(typeof data.srt==='string'){
-   const cues=fromSrt(data.srt,d)
-   edit(p=>{p.cues=cues;p.engine='SRT';p.captions=true})
-   return
+ const data=await api.restore();if(!data)return
+ const m=media(selected()?.media)||source.media[0]
+ if(typeof data.srt==='string'){edit(p=>{p.scripts[m.id]=fromSrt(data.srt,m.duration);p.captions=true});return}
+ if(data.version!==3){
+   if(![1,2].includes(data.version))throw Error('Неизвестный формат')
+   const {fromLegacy}=await import('./sequence.js')
+   const old={...makeOld(m.duration),...data.plan}
+   if(data.version===1)old.cuts=[{start:old.start,end:old.end,volume:1}]
+   const legacy=fromLegacy(old,m,m.duration)
+   edit(p=>Object.assign(p,legacy,{width:plan.width,height:plan.height,manual:0,edits:[]}),null);return
  }
- if(![1,2].includes(data.version)||!(Math.abs(data.duration-d)<.1))throw Error('Выберите монтаж для этого исходника')
- const next={...makePlan(d,source.audio),...data.plan,manual:0,assistant:0,edits:[],engine:'',imported:true}
- if(data.version===1)next.cuts=[{start:next.start,end:next.end,volume:1}]
- if(edit(p=>Object.assign(p,verify(next,d)),null))seek(0)
+ const next=data.plan,links={},scripts={}
+ for(const input of data.media){
+   const ref=source.media.find(x=>x.name===input.name&&Math.abs(x.duration-input.duration)<.12)
+   if(!ref)throw Error('Добавьте в медиатеку '+input.name)
+   links[input.id]=ref.id;if(next.scripts[input.id])scripts[ref.id]=next.scripts[input.id]
+ }
+ next.clips.forEach(c=>c.media=links[c.media])
+ edit(p=>Object.assign(p,next,{scripts,manual:0,assistant:0,edits:[]}),null)
 }
 const delivery=btn('delivery'),mode=()=>btn('mode').value
 function review(){
  const m=mode(),wav=m==='wav',s=m==='srt',ok=eligible(plan,m)
- const music=!!source.music&&plan.musicGain>0
- const original=!source.silent&&plan.voice>0&&plan.cuts.some(c=>c.volume>0)
- const hasAudio=music||original
- const details=s?remap(plan).length+' реплик':wav?'WAV · 48 кГц · стерео':dimensions().join(' × ')+' · '+fps()+' кадр/с'+(m==='silent'||!hasAudio?' · без звука':'')
- const missing=!s&&!wav&&!image&&plan.inserts.some(x=>isPhoto(x.type))
- btn('review').textContent=timestamp(duration())+' · '+details+(s?'':'\n'+[info.settings.artist,info.settings.studio||'Drama Cut'].filter(Boolean).join(' · ')+(ok?'\nРучная правка выполнена в Drama Cut':''))+(wav&&!hasAudio?'\nВключите дорожку звука.':missing?'\nВыберите фото заново.':'')
+ const hasAudio=plan.voice&&plan.clips.some(c=>!media(c.media).silent&&!plan.muted.includes(c.lane)&&c.volume)
+ const details=s?rows.length+' реплик':wav?'WAV · 48 кГц · стерео':dimensions().join(' × ')+' · '+fps()+' кадр/с'+(m==='silent'||!hasAudio?' · без звука':'')
+ btn('review').textContent=timestamp(total())+' · '+details+(s?'':'\n'+[info.settings.artist,info.settings.studio||'Drama Cut'].filter(Boolean).join(' · ')+(ok?'\nРучная правка выполнена в Drama Cut':''))+(wav&&!hasAudio?'\nВключите дорожку звука.':'')
  btn('hand').hidden=ok
- btn('manualVol').textContent='Уменьшить громкость до '+Math.max(0,Math.round(100*(original?plan.voice:plan.musicGain))-5)+'%'
- btn('manualSize').hidden=wav||!plan.captions||!remap(plan).length||plan.size>=1.5
+ btn('manualSize').hidden=wav||!plan.captions||!rows.length||plan.size>=1.5
  btn('manualVol').hidden=m==='silent'||!hasAudio
- btn('manualTrim').hidden=plan.cuts.at(-1).end-plan.cuts.at(-1).start<.05+1/fps()
- btn('manualTrim').textContent=wav?'Сократить конец на '+(1/fps()).toFixed(3)+' с':'Убрать последний кадр'
- btn('manualSize').textContent='Увеличить титры до '+Math.min(150,Math.round(plan.size*100)+5)+'%'
- btn('saveMovie').disabled=!ok||missing||(wav&&!hasAudio)||(s&&!remap(plan).length)
+ btn('manualTrim').hidden=!plan.clips.some(c=>c.out-c.in>.05+1/fps()&&Math.abs(end(c)-total())<.001)
+ btn('saveMovie').disabled=!ok||!total()||(wav&&!hasAudio)||(s&&!rows.length)
 }
-function exportDialog(m){
- video.pause();btn('mode').value=m;review();delivery.showModal()
-}
-btn('export').onclick=()=>exportDialog('mp4')
+function exportDialog(m='mp4'){pause();btn('mode').value=m;review();delivery.showModal()}
+btn('export').onclick=()=>exportDialog()
 btn('extract').onclick=()=>exportDialog('wav')
 btn('mode').onchange=review
-btn('manualSize').onclick=()=>{
- if(edit(p=>p.size=Math.min(1.5,Math.round(p.size*100+5)/100))){
-   seek(remap(plan)[0].start+.15);delivery.close();notify('Размер титров изменён. Проверьте кадр и откройте экспорт.')
- }
-}
-btn('manualTrim').onclick=()=>{
- if(edit(p=>p.cuts.at(-1).end-=1/fps(),'cut')){seek(Math.max(0,duration()-.4));review()}
-}
-btn('manualVol').onclick=()=>{
- const key=source.silent||!plan.voice||!plan.cuts.some(c=>c.volume)?'musicGain':'voice'
- if(edit(p=>p[key]=Math.max(0,p[key]-.05),'sound')){
-   director(false);tab('rightTabs','sound');review()
- }
+btn('manualSize').onclick=()=>{edit(p=>p.size=Math.min(1.5,p.size+.05));review()}
+btn('manualVol').onclick=()=>{edit(p=>p.voice=Math.max(.001,p.voice*.95),'sound');review()}
+btn('manualTrim').onclick=()=>{edit(p=>{for(const c of p.clips)if(c.out-c.in>.05+1/fps()&&Math.abs(end(c)-total())<.001)c.out-=1/fps()},'cut');review()}
+btn('cancel').onclick=()=>{cancel=true;btn('operation').textContent='Останавливаю…'}
+async function renderFrame(t){
+ await Promise.all(visible(t).map(async c=>{
+   if(media(c.media).kind==='image')return
+   const v=player(c)
+   if(v.readyState<2)await waitFor(v,'loadeddata')
+   const target=Math.min(v.duration-.00001,mediaClock(c,t))
+   if(Math.abs(v.currentTime-target)>.0001||v.seeking)await waitFor(v,'seeked',()=>v.currentTime=Math.max(0,target))
+ }))
+ draw(t)
+ const blob=await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.98))
+ await api.frame(await blob.arrayBuffer())
 }
 btn('saveMovie').onclick=async()=>{
  const m=mode(),[w,h]=dimensions(),rate=fps()
  let started=false
- delivery.close();video.pause()
+ delivery.close();pause()
  try{
    await persist()
    if(m==='srt'){
-     if(await api.save('srt',srt(remap(plan))))notify('Субтитры сохранены',true)
+     if(await api.save('srt',srt(rows)))notify('Субтитры сохранены',true)
      return
    }
-   if(!await api.begin({w,h,fps:rate,mode:m,plan,duration:source.duration}))return
+   if(!await api.begin({w,h,fps:rate,mode:m,plan}))return
    started=true;cancel=false;status(m==='wav'?'Сохраняю звук…':'Экспорт MP4',m!=='wav')
    if(m!=='wav'){
-     const output=el('canvas');output.width=w;output.height=h
-     const ctx=output.getContext('2d',{alpha:!source.audio})
-     if(source.audio)changeWorld(w,h)
-     const total=Math.ceil(duration()*rate-1e-6)
-     for(let f=0;f<total&&!cancel;f++){
-       draw(frameAt(plan.cuts,f/rate).source,ctx)
-       const blob=await new Promise(ok=>output.toBlob(ok,source.audio?'image/jpeg':'image/png',.965))
-       await api.frame(await blob.arrayBuffer())
-       btn('progress').value=(f+1)/total
-       if(f%8===0)btn('operation').textContent='Экспорт MP4 · '+Math.floor(100*f/total)+'%'
+     stageSize(true)
+     const count=Math.ceil(total()*rate-.00001)
+     for(let f=0;f<count&&!cancel;f++){
+       await renderFrame(f/rate)
+       btn('progress').value=(f+1)/count
+       if(f%8===0)btn('operation').textContent='Экспорт MP4 · '+Math.floor(100*f/count)+'%'
      }
    }
    btn('cancel').hidden=true
    await api.end(cancel);started=false
    if(!cancel)notify(m==='wav'?'Звук сохранён':'Ролик сохранён',true)
  }catch(e){if(started)await api.end(true).catch(()=>{});message(e)}
- finally{if(source.audio)changeWorld();status();refresh()}
+ finally{stageSize();status();seek(cursor)}
 }
 window.onkeydown=e=>{
  if(busy||$('dialog[open]')||e.target.matches('input,textarea,select'))return
@@ -664,9 +864,38 @@ window.onkeydown=e=>{
  if(e.code==='Escape'&&document.body.classList.contains('wide'))btn('big').click()
  if(e.code==='KeyZ'&&cmd){e.preventDefault();btn(e.shiftKey?'redo':'undo').click()}
  if(e.code==='KeyS'){e.preventDefault();btn(cmd?'save':'split').click()}
+ if(e.code==='KeyD'&&cmd){e.preventDefault();btn('duplicate').click()}
  if(e.code==='KeyE'&&cmd){e.preventDefault();btn('export').click()}
- if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();video.pause();seek(playhead()+(e.code==='ArrowRight'?1:-1)/fps())}
+ if(e.code==='Delete'||e.code==='Backspace'){e.preventDefault();remove()}
+ if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();pause();seek(cursor+(e.code==='ArrowRight'?1:-1)/fps())}
 }
+api.request(async({id,name,args})=>{
+ try{
+   if(busy||$('dialog[open]'))throw Error('Закончите текущую операцию')
+   if(name==='open_project'){
+     const list=await api.projects()
+     if(!list.some(p=>p.id===args.id))throw Error('Проект не найден')
+     await openMedia(null,args.id)
+   }
+   if(!source)throw Error('Откройте проект')
+   if(name==='edit'){
+     if(args.revision!==revision)throw Error('Монтаж изменён. Запросите актуальную версию.')
+     applyActions(args.actions,!!args.onlyArt);await persist()
+   }
+   if(name==='seek'){pause();seek(Number(args.seconds)||0)}
+   if(name==='export_dialog')exportDialog()
+   if(name==='undo')restore(prev,future)
+   if(name==='save_preset'){
+     const g=plan.graphics.find(g=>g.id===args.id);if(!g)throw Error('Схема не найдена');saveArt(g)
+   }
+   if(name==='frame'){
+     pause();await Promise.all(visible(cursor).map(c=>{const v=player(c);return v.seeking?waitFor(v,'seeked'):null}))
+     draw(cursor)
+   }
+   await api.response(id,name==='frame'?{image:thumbnail(950).split(',')[1]}:{...contextNow(),revision,projectId:source.id})
+ }catch(e){await api.response(id,null,e.message)}
+})
 await readyType()
 await Promise.allSettled(typefaces.filter(Boolean).map(f=>document.fonts.load('900 64px '+f,'Драма Drama')))
-projects=await api.projects();shelf();loop()
+projects=await api.projects();shelf();effects();requestAnimationFrame(animate)
+

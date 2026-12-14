@@ -175,7 +175,7 @@ function graphFor(job,p,mode,w,h,fps,music){
 function exportMovie(job,settings,dest,plan,prefs,music){
  const {fps,w,h,mode}=settings
  if(![fps,w,h].every(Number.isFinite)||fps<1||fps>60||w<2||h<2||w>4096||h>4096||!['mp4','wav','silent'].includes(mode))throw Error('Проверьте параметры экспорта')
- const {args,filter,output,duration,video,audio}=graphFor(job,plan,mode,w,h,fps,music)
+ const {args,filter,output,duration,video,audio}=job.media?sequenceGraph(job,plan,mode,fps):graphFor(job,plan,mode,w,h,fps,music)
  const script=path.join(job.temp,'edit.filter')
  fs.writeFileSync(script,filter)
  args.push('-filter_complex_script',script,...output,'-t',num(duration))
@@ -206,3 +206,41 @@ function exportMovie(job,settings,dest,plan,prefs,music){
  }
 }
 module.exports={bin,prepare,transcribe,groupWords,proxy,exportMovie,stop,cli,run,launch,graphFor,tags}
+
+function sequenceGraph(job,p,mode,fps){
+ const video=mode!=='wav',tracks=mode==='silent'?[]:p.clips.filter(c=>{
+   const m=job.media.find(m=>m.id===c.media)
+   return m&&!m.silent&&m.kind!=='image'&&c.volume*p.voice>0&&!p.muted.includes(c.lane)
+ })
+ const duration=job.length
+ if(!tracks.length&&!video)throw Error('Нет звука в монтаже')
+ const args=[...base],filter=[],output=[]
+ // One demuxer per unique audio source. Split before trimming, then position on the mix bus.
+ const groups=[...new Set(tracks.map(c=>c.media))]
+ for(const [i,id] of groups.entries()){
+   const m=job.media.find(m=>m.id===id)
+   args.push(...media(m.file))
+   const group=tracks.filter(c=>c.media===id)
+   const pins=group.map(c=>'[pin'+tracks.indexOf(c)+']')
+   filter.push('['+i+':a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,asplit='+group.length+pins.join(''))
+ }
+ for(const [i,c] of tracks.entries()){
+   const d=c.out-c.in
+   let f='[pin'+i+']atrim=start='+num(c.in)+':end='+num(c.out)+',asetpts=PTS-STARTPTS'
+   if(c.fadeIn)f+=',afade=t=in:st=0:d='+num(c.fadeIn)
+   if(c.fadeOut)f+=',afade=t=out:st='+num(Math.max(0,d-c.fadeOut))+':d='+num(c.fadeOut)
+   filter.push(f+',volume='+num(c.volume*p.voice)+',adelay='+Math.round(c.at*48000)+'S:all=1[a'+i+']')
+ }
+ if(tracks.length){
+   const norm=p.enhance?'highpass=f=75,loudnorm=I=-16:LRA=9:TP=-1.5,aresample=48000,':''
+   filter.push(tracks.map((_,i)=>'[a'+i+']').join('')+'amix=inputs='+tracks.length+':normalize=0:duration=longest,'+norm+'alimiter=limit=0.97:level=false:latency=true,apad,atrim=duration='+num(duration)+'[aout]')
+ }
+ if(video){
+   args.push('-f','image2pipe','-framerate',String(fps),'-c:v','mjpeg','-i','pipe:0')
+   filter.push('['+groups.length+':v]scale=in_range=full:out_range=tv,format=yuv420p[vout]')
+   output.push('-map','[vout]')
+ }
+ if(tracks.length)output.push('-map','[aout]')
+ return {args,filter:filter.join(';'),output,duration,video,audio:!!tracks.length}
+}
+module.exports.sequenceGraph=sequenceGraph

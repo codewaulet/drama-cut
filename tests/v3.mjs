@@ -1,0 +1,114 @@
+import {_electron as electron} from 'playwright'
+import {resolve,join} from 'node:path'
+import fs from 'node:fs'
+import {spawn} from 'node:child_process'
+import {createInterface} from 'node:readline'
+import assert from 'node:assert/strict'
+const dir=resolve('work'),profile=fs.mkdtempSync(join(dir,'v3test-')),prog=process.argv[2]
+const app=await electron.launch({...(prog?{executablePath:resolve(prog)}:{}),args:[...prog?[]:['.'],'--user-data-dir='+profile]})
+const p=await app.firstWindow()
+const errors=[]
+p.setDefaultTimeout(7500)
+p.on('pageerror',err=>{errors.push(err);console.error(err)})
+p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))})
+const shot=async n=>{await p.waitForTimeout(380);await p.screenshot({path:join(dir,n+'.jpg'),quality:92})}
+const click=id=>p.locator(id).first().click()
+const ready=()=>p.waitForSelector('#busy[hidden]',{state:'attached',timeout:150000})
+async function choose(files,dest){
+ await app.evaluate(({dialog},[src,out])=>{dialog.showOpenDialog=async()=>({filePaths:src});dialog.showSaveDialog=async()=>({filePath:out})},[files.map(f=>resolve('work',f)),dest])
+}
+async function drag(key,dx,dy){
+ const b=await p.locator(key).first().boundingBox();assert.ok(b,key)
+ await p.mouse.move(b.x+b.width*.5,b.y+b.height*.5);await p.mouse.down();await p.mouse.move(b.x+b.width*.5+dx,b.y+b.height*.5+dy,{steps:10});await p.mouse.up()
+}
+let child
+async function deliver(mode,name){
+ const out=join(dir,name)
+ fs.rmSync(out,{force:true});await choose([],out)
+ await click('#export');await p.selectOption('#mode',mode);await click('#saveMovie')
+ await p.waitForTimeout(400);await ready()
+ console.log('export',name,await p.locator('#notice span').textContent(),fs.statSync(out,{throwIfNoEntry:false})?.size)
+ assert.ok(fs.existsSync(out));await click('#hide')
+}
+let call
+try{
+ await p.waitForSelector('#models .model',{state:'attached'})
+ await click('#openModels');await shot('models')
+ await click('[data-page=baseTab]');await shot('settings')
+ await click('[data-page=remoteTab]');await click('#bridgeEnabled');await shot('bridge')
+ await click('#prefsWindow [data-close]')
+ await choose(['clip.mp4','voice.wav','vinyl.png','clip.mp4'])
+ await click('#browse');await ready();await p.waitForSelector('.block')
+ console.log('assets',await p.locator('.asset').count())
+ await p.fill('#projectName','DRAMA RECORD · Сессия');await p.locator('#projectName').blur()
+ await shot('desk')
+ const bridgePath=join(profile,'studio-v2/integration/session.json')
+ child=spawn(process.execPath,['studio/mcp.cjs',bridgePath])
+ let seq=0
+ const stream=createInterface({input:child.stdout})[Symbol.asyncIterator]()
+ call=async(name,args={})=>{
+   const query={jsonrpc:'2.0',id:++seq,method:'tools/call',params:{name,arguments:args}}
+   child.stdin.write(JSON.stringify(query)+'\n')
+   const res=JSON.parse((await stream.next()).value).result
+   if(res.isError)throw Error(res.content[0].text)
+   return name==='frame'?res.content[0].data:JSON.parse(res.content[0].text)
+ }
+ const state=()=>call('get_project')
+ console.log('mcp', (await call('list_projects')).length,(await state()).duration)
+ await call('seek',{seconds:2.5});await click('#split')
+ const before=await state()
+ assert.equal(before.plan.clips.length,2)
+ await drag('.block.selected .handle.right',-100,0)
+ const after=await state();console.log('trim',after.duration);assert.ok(after.duration<before.duration)
+ await drag('.block.selected .handle.right',58,0);assert.ok((await state()).duration>after.duration)
+ await click('#restorePiece');await click('#undo');await click('#undo');await click('#undo')
+ console.log('restored',(await state()).duration)
+ await drag('.block.selected',-70,51)
+ const moved=await state()
+ console.log('moved',moved.plan.clips.map(c=>[c.lane,c.at]))
+ assert.equal(moved.plan.clips[1].lane,1)
+ await click('#undo');await click('#undo')
+ const first=await state()
+ console.log('after undo',first.plan.clips.map(c=>c.lane))
+ assert.equal(first.plan.clips.length,1)
+ await drag('#resize',0,-100);await click('#shorter');await click('#minus')
+ await p.locator('.asset').nth(2).dragTo(p.locator('.lane[data-lane="3"]'),{targetPosition:{x:165,y:18}})
+ await p.waitForTimeout(200)
+ const withPhoto=await state()
+ console.log('drag to lane',withPhoto.plan.clips.map(c=>[c.lane,c.at]))
+ assert.equal(withPhoto.plan.clips.length,2)
+ await call('seek',{seconds:1.55})
+ await drag('#bounds',6,-51);await shot('layers')
+ await click('[data-page=grade]');await click('#looks .tile:nth-child(2)');await shot('color')
+ await click('[data-page=graphics]');await shot('effects');await click('#effects .tile:nth-child(1)')
+ await drag('#bounds',5,27)
+ console.log('graphics',(await state()).plan.graphics.map(g=>g.y))
+ await shot('motion')
+ await click('#toggleDirector');await shot('chat')
+ await click('#closeChat');await click('[data-page=clipTab]')
+ await p.locator('.lane[data-lane="2"] .block').click({position:{x:52,y:12}})
+ await click('[title="Отделить звук"]')
+ await shot('stack')
+ await deliver('wav','Separate.wav')
+ await deliver('mp4','Layered.mp4')
+ await deliver('srt','Test.srt')
+ await click('#home');await p.waitForSelector('.project')
+ await click('.thumbnail');await ready()
+ assert.equal((await state()).plan.clips.length,3)
+ await shot('reopened')
+ console.log('frame', (await call('frame')).length)
+ await choose(['vinyl.png','voice.wav'])
+ await click('#open');await ready();await p.waitForTimeout(540)
+ await p.fill('#projectName','Винил · студия');await p.locator('#projectName').blur()
+ await click('#aspect');await p.selectOption('#aspect','16:9')
+ await p.waitForTimeout(550)
+ const s=await state()
+ const motion=JSON.parse(fs.readFileSync('work/test-motion.json'))
+ const actions=[{op:'change',args:{id:s.plan.clips[0].id,out:6,fit:'cover'}},...motion.actions.map(x=>({...x,args:{...JSON.parse(x.args),y:.3,x:.28,scale:.47}}))]
+ await call('edit',{revision:s.revision,actions})
+ await call('seek',{seconds:1.34});await shot('vinyl')
+ await deliver('silent','Motion.mp4')
+ await click('#home');await shot('projects')
+ assert.deepEqual(errors,[]);console.log('PASS',profile)
+}catch(e){console.error(e);console.log(await p.locator('#notice span').textContent());await shot('fail');process.exitCode=1}
+finally{child?.stdin.end();const timer=setTimeout(()=>{if(app.process().exitCode===null)app.process().kill('SIGKILL')},12000);await app.close();clearTimeout(timer)}

@@ -4,7 +4,7 @@ export const api=window.cut
 export const icon=name=>'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(icons[name]||'')+'</svg>'
 export function el(tag,cls='',text=''){const node=document.createElement(tag);node.className=cls;node.textContent=text;return node}
 export function action(i,label,fn,cls=''){
- const b=el('button',cls);b.title=label;b.innerHTML=i?icon(i):'';if(!i)b.textContent=label;b.onclick=fn;return b
+ const b=el('button',cls);b.title=label;b.innerHTML=i?icon(i):'';if(!i)b.textContent=label;else if(!icons[i]||cls.includes('withLabel')||cls==='chip')b.append(label);b.onclick=fn;return b
 }
 export function choices(node,items,value){
  node.replaceChildren(...items.map(([v,title])=>new Option(title,v)));node.value=value
@@ -40,7 +40,7 @@ if(info.platform==='darwin')document.body.classList.add('mac')
 const syncConnected=()=>{
  const g=btn('provider').value==='giga'
  btn('connected').textContent=(g?info.gigaChat:signedIn)?'Подключён':'Нужен вход'
- btn('gigaConnect').textContent=info.gigaChat?'Обновить модели':'Подключить'
+ btn('connected').title=btn('connected').textContent;btn('connected').classList.toggle('ready',!!(g?info.gigaChat:signedIn));btn('gigaConnect').textContent=info.gigaChat?'Обновить модели':'Подключить'
  btn('gigaState').textContent=info.gigaChat?'Ключ сохранён':'Нет ключа'
  btn('forgetKey').hidden=!info.gigaChat
  btn('cliState').textContent=signedIn?'Подключён':'Нужен вход'

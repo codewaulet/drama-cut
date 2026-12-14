@@ -103,7 +103,7 @@ function createLibrary(base,seed,report=()=>{},fetcher=global.fetch,bin=__dirnam
    return fs.readdirSync(projects).filter(s=>s.endsWith('.json')).flatMap(s=>{
      try{
        const p=json(path.join(projects,s))
-       return [{id:p.id,name:p.name,updated:p.updated,duration:p.plan?.cuts?.reduce((d,c)=>d+c.end-c.start,0)??p.duration,cover:p.cover,missing:!fs.existsSync(p.file),audio:p.audio}]
+       return [{id:p.id,name:p.name,updated:p.updated,duration:p.plan?.cuts?.reduce((d,c)=>d+c.end-c.start,0)??p.duration,cover:p.cover,missing:p.media?p.media.some(m=>!fs.existsSync(m.file)):!fs.existsSync(p.file),audio:p.audio,count:p.media?.length||1}]
      }catch{return []}
    }).sort((a,b)=>b.updated-a.updated)
  }

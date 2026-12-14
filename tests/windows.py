@@ -28,7 +28,7 @@ def imports(blob):
         yield blob[start:blob.index(b'\x00',start)].decode().lower()
         pos+=20
 
-with ZipFile('release/v2/Drama-Cut-2-Win-x64.zip') as archive:
+with ZipFile('release/Drama-Cut-'+__import__('json').loads(Path('package.json').read_text())['version']+'-Win-x64.zip') as archive:
     app='resources/app/'
     files=archive.namelist()
     assert app+'assets/Motion.glb' in files
