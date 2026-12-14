@@ -1,0 +1,21 @@
+Drama Cut 2 / internal build
+
+Electron 41.10.7 and Chromium notices in notices/.
+Three.js in node_modules/three/LICENSE. Onest, Oswald, Unbounded and Lucide in assets/*LICENSE.
+Whisper Tiny multilingual, quantized Q5_1, OpenAI and whisper.cpp MIT notices in notices/.
+https://huggingface.co/ggerganov/whisper.cpp
+https://github.com/ggml-org/whisper.cpp/releases/tag/b5907
+https://github.com/ggml-org/whisper.cpp/tree/6fc7c33b4c3a2cec83e4b65abd5e96a890480375
+
+FFmpeg is invoked as an independent command line executable. See notices/COPYING.* and ffmpeg -version for build details.
+macOS build from https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz with build-ffmpeg.sh.
+Windows build from https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.0
+Windows build source https://github.com/BtbN/FFmpeg-Builds and https://ffmpeg.org/releases/
+
+Additional font licenses in assets/fonts/*-LICENSE.
+Codex CLI 0.177.4 (Apache-2.0) from @openai/codex. See notices/codex-LICENSE.
+uv 0.12.7 (MIT) from https://github.com/astral-sh/uv. See notices/uv-LICENSE.
+Optional local downloads, installed on demand in the user's profile
+https://huggingface.co/ai-sage/GigaAM-v4
+https://huggingface.co/ai-sage/GigaAM-Multilingual-v2
+Each GigaAM revision includes its own LICENSE. See studio/giga/catalog.json for revision and file hashes.

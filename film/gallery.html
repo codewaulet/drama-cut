@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DRAMA CUT · Монтажная</title><link rel="stylesheet" href="art/type.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101012;color:#f9f8f6;font:15px onest,Arial,sans-serif;letter-spacing:-.02em}
+#light{position:fixed;inset:-10%;z-index:-1;background-position:center;background-size:cover;opacity:.19;filter:blur(100px)}
+main{margin:auto;min-height:100svh;max-width:1260px;padding:4vh 5vw;display:grid;grid-template-columns:45fr 55fr;align-items:center;gap:6%}
+nav,header,footer,.row{display:flex;align-items:center;gap:8px}
+header{margin-bottom:26px;font:800 16px unbounded;letter-spacing:-.05em}
+header img{width:44px}
+section{min-width:0}figure{margin:0}video{display:block;width:min(100%,47svh);margin:auto;border-radius:20px;box-shadow:0 12px 64px #0006;aspect-ratio:9/16;background:#0f0f11}
+h1{font-size:clamp(28px,3.8vw,52px);letter-spacing:-.065em;line-height:1.04;margin:18px 0 7px;font-weight:780}p{margin:0 0 26px;color:#c3bec3}
+button,a{font:inherit;letter-spacing:inherit;text-decoration:none;color:inherit;background:transparent;cursor:pointer;border:none}
+nav{display:inline-flex;border:1px solid #ffffff24;background:#08080b40;padding:4px;gap:2px;border-radius:100px;margin-bottom:16px}
+nav button{padding:9px 18px;font-size:14px;border-radius:100px}nav button.active{background:#f7f6f5;color:#121216}
+#choices{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#choices button{display:flex;align-items:center;gap:11px;text-align:left;background:#ffffff07;border:1px solid #ffffff0f;border-radius:13px;padding:5px 10px 5px 5px;line-height:1.15;font-size:14px}
+#choices button.active{background:#ffffff17;border-color:#fff9}
+#choices button:hover{background:#ffffff15}
+#choices img{border-radius:8px;width:40px;height:clamp(35px,5.5vh,58px);object-fit:cover}
+small{display:block;color:#b9b7bf;font-size:11px;margin-top:3px}
+footer{margin-top:19px;gap:19px}footer a{border-bottom:1px solid #ffffff55;font-size:13px;padding-bottom:3px}
+@media(max-width:760px){main{grid-template-columns:1fr;gap:14px;padding:18px 4vw 28px}video{width:min(88vw,31svh)}header{display:none}h1{margin-top:6px}p{margin-bottom:15px}#choices button{font-size:13px}#choices img{width:34px}}
+</style></head>
+<body><div id="light"></div>
+<main><figure><video playsinline controls preload="none"></video></figure>
+<section><header><img src="art/face.png" alt="">DRAMA CUT</header>
+<h1></h1><p></p><nav><button id="films">Маскот</button><button id="clips">Исходный клип</button></nav>
+<div id="choices"></div>
+<footer><a id="download" download>Сохранить MP4</a><a id="srt" download>Субтитры SRT</a></footer>
+</section></main>
+<script>
+const data=/*REELS*/[],el=s=>document.querySelector(s),v=el('video')
+let current,version=0
+function show(i,play=true){
+ const m=data[i],preserve=current?.clip===m.clip&&!v.ended&&v.currentTime>0
+ const position=preserve?v.currentTime:0,run=play&&(!preserve||!v.paused)
+ const id=++version
+ current=m;v.pause();v.poster=m.poster;v.src=m.file
+ el('#light').style.backgroundImage='url('+m.poster+')'
+ el('#download').href=m.file;el('#srt').href=m.clip?'clip.srt':'film.srt'
+ el('h1').textContent=m.title
+ el('p').textContent=m.note+'    ·    '+(m.clip?'00:06':'00:38')+'    ·    1080 × 1920'
+ el('#films').className=m.clip?'':'active';el('#clips').className=m.clip?'active':''
+ const box=el('#choices');box.replaceChildren()
+ data.forEach((item,j)=>{
+   if(item.clip!==m.clip)return
+   const b=document.createElement('button')
+   b.innerHTML='<img alt="" src="'+item.poster+'"><span>'+item.title+'<small>'+item.note+'</small></span>'
+   b.onclick=()=>show(j);b.classList.toggle('active',j===i);box.append(b)
+ })
+ if(position>0){v.onloadedmetadata=()=>{if(version===id)v.currentTime=position};v.load()}else v.onloadedmetadata=null
+ if(run)v.play().catch(()=>{})
+}
+el('#films').onclick=()=>show(0);el('#clips').onclick=()=>show(11)
+show(0,false)
+</script></body></html>

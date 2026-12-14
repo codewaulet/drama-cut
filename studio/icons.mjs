@@ -1,0 +1,6 @@
+import fs from 'node:fs'
+const nodes=JSON.parse(fs.readFileSync('node_modules/lucide-static/icon-nodes.json'))
+const list='folder-open file-plus upload download arrow-up-right arrow-up undo-2 redo-2 play pause skip-back skip-forward volume-2 volume-x plus trash save captions clapperboard chevron-down x check expand shrink square-terminal text-cursor-input settings-2 audio-lines scissors rotate-ccw image-play type case-upper chevron-right loader-circle circle-check folder layers settings arrow-left arrow-right pencil copy photo image music volume-1 bot sparkles wand-sparkles plus minus zoom-in zoom-out film alarm-clock rotate-cw library panel-left move-up move-down help-circle layout-grid captions-off grip-vertical link unlink cloud-download database images user lock search video square chart-no-axes-column-increasing trash arrow-down mic eye eye-off menu clock history crop audio-waveform'.split(' ')
+const obj=Object.fromEntries(list.filter(name=>nodes[name]).map(name=>[name,nodes[name].map(([tag,props])=>'<'+tag+' '+Object.entries(props).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')]))
+fs.writeFileSync('studio/icons.js','export default '+JSON.stringify(obj))
+fs.copyFileSync('node_modules/lucide-static/LICENSE','assets/lucide-LICENSE')

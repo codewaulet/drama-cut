@@ -1,0 +1,827 @@
+{
+  "fps": 24,
+  "clips": [
+    {
+      "id": "Walk",
+      "title": "Шаг",
+      "group": "Движение",
+      "frames": 28,
+      "pose": 0,
+      "fx": "step",
+      "events": [
+        0,
+        14
+      ],
+      "speed": 0.528,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Strut",
+      "title": "Подиум",
+      "group": "Движение",
+      "frames": 32,
+      "pose": 0,
+      "fx": "step",
+      "events": [
+        0,
+        16
+      ],
+      "speed": 0.456,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Sneak",
+      "title": "Крадётся",
+      "group": "Движение",
+      "frames": 40,
+      "pose": 0,
+      "fx": "step",
+      "events": [
+        0,
+        20
+      ],
+      "speed": 0.288,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Backstep",
+      "title": "Шаг назад",
+      "group": "Движение",
+      "frames": 32,
+      "pose": 0,
+      "fx": "step",
+      "events": [
+        0,
+        16
+      ],
+      "speed": -0.36,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Run",
+      "title": "Бег",
+      "group": "Движение",
+      "frames": 16,
+      "pose": 7,
+      "fx": "wind",
+      "events": [
+        0,
+        8
+      ],
+      "speed": 1.488,
+      "repeat": 3,
+      "loop": true
+    },
+    {
+      "id": "Sprint",
+      "title": "Спринт",
+      "group": "Движение",
+      "frames": 14,
+      "pose": 6,
+      "fx": "wind",
+      "events": [
+        0,
+        7
+      ],
+      "speed": 2.184,
+      "repeat": 3,
+      "loop": true
+    },
+    {
+      "id": "RunIn",
+      "title": "Старт",
+      "group": "Движение",
+      "frames": 24,
+      "pose": 16,
+      "fx": "wind",
+      "events": [
+        11
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": false
+    },
+    {
+      "id": "RunOut",
+      "title": "Торможение",
+      "group": "Движение",
+      "frames": 24,
+      "pose": 9,
+      "fx": "step",
+      "events": [
+        5,
+        12
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": false
+    },
+    {
+      "id": "Hop",
+      "title": "Подскок",
+      "group": "Прыжки",
+      "frames": 32,
+      "pose": 13,
+      "fx": "impact",
+      "events": [
+        9,
+        17
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Jump",
+      "title": "Прыжок",
+      "group": "Прыжки",
+      "frames": 44,
+      "pose": 18,
+      "fx": "impact",
+      "events": [
+        12,
+        25
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Tuck",
+      "title": "Колени вверх",
+      "group": "Прыжки",
+      "frames": 48,
+      "pose": 20,
+      "fx": "impact",
+      "events": [
+        13,
+        28
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Star",
+      "title": "Звезда",
+      "group": "Прыжки",
+      "frames": 40,
+      "pose": 17,
+      "fx": "burst",
+      "events": [
+        11,
+        23
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Spin",
+      "title": "Винт 360°",
+      "group": "Прыжки",
+      "frames": 50,
+      "pose": 22,
+      "fx": "orbit",
+      "events": [
+        14,
+        30
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "DoubleHop",
+      "title": "Два прыжка",
+      "group": "Прыжки",
+      "frames": 52,
+      "pose": 14,
+      "fx": "impact",
+      "events": [
+        10,
+        19,
+        27,
+        36
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "SideHop",
+      "title": "Вбок и назад",
+      "group": "Прыжки",
+      "frames": 52,
+      "pose": 15,
+      "fx": "impact",
+      "events": [
+        10,
+        20,
+        28,
+        38
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Hello",
+      "title": "Привет",
+      "group": "Жесты",
+      "frames": 96,
+      "pose": 38,
+      "fx": "stars",
+      "events": [
+        30,
+        54
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "HighFive",
+      "title": "Дай пять",
+      "group": "Жесты",
+      "frames": 48,
+      "pose": 21,
+      "fx": "burst",
+      "events": [
+        20
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Nod",
+      "title": "Да",
+      "group": "Жесты",
+      "frames": 40,
+      "pose": 12,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Shake",
+      "title": "Нет",
+      "group": "Жесты",
+      "frames": 44,
+      "pose": 13,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Bow",
+      "title": "Поклон",
+      "group": "Жесты",
+      "frames": 60,
+      "pose": 28,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "OfferLeft",
+      "title": "Показать влево",
+      "group": "Жесты",
+      "frames": 60,
+      "pose": 29,
+      "fx": "stars",
+      "events": [
+        20
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "OfferRight",
+      "title": "Показать вправо",
+      "group": "Жесты",
+      "frames": 60,
+      "pose": 29,
+      "fx": "stars",
+      "events": [
+        20
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Clap",
+      "title": "Аплодисменты",
+      "group": "Жесты",
+      "frames": 64,
+      "pose": 26,
+      "fx": "burst",
+      "events": [
+        16,
+        27,
+        38,
+        49
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Shrug",
+      "title": "Не знаю",
+      "group": "Жесты",
+      "frames": 52,
+      "pose": 24,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Hug",
+      "title": "Обними",
+      "group": "Жесты",
+      "frames": 64,
+      "pose": 31,
+      "fx": "heart",
+      "events": [
+        22,
+        35
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Wink",
+      "title": "Подмигнуть",
+      "group": "Эмоции",
+      "frames": 36,
+      "pose": 14,
+      "fx": "stars",
+      "events": [
+        13
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Joy",
+      "title": "Восторг",
+      "group": "Эмоции",
+      "frames": 56,
+      "pose": 24,
+      "fx": "confetti",
+      "events": [
+        16
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Shy",
+      "title": "Смущение",
+      "group": "Эмоции",
+      "frames": 68,
+      "pose": 35,
+      "fx": "heart",
+      "events": [
+        25,
+        38
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Surprise",
+      "title": "Ого!",
+      "group": "Эмоции",
+      "frames": 48,
+      "pose": 13,
+      "fx": "burst",
+      "events": [
+        10
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Oops",
+      "title": "Упс",
+      "group": "Эмоции",
+      "frames": 60,
+      "pose": 25,
+      "fx": "stars",
+      "events": [
+        22
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Sad",
+      "title": "Грусть",
+      "group": "Эмоции",
+      "frames": 72,
+      "pose": 37,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Win",
+      "title": "Победа",
+      "group": "Эмоции",
+      "frames": 56,
+      "pose": 22,
+      "fx": "confetti",
+      "events": [
+        19
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Groove",
+      "title": "Грув",
+      "group": "Танцы",
+      "frames": 48,
+      "pose": 9,
+      "fx": "orbit",
+      "events": [
+        0,
+        24
+      ],
+      "speed": 0,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Disco",
+      "title": "Диско",
+      "group": "Танцы",
+      "frames": 48,
+      "pose": 7,
+      "fx": "stars",
+      "events": [
+        6,
+        30
+      ],
+      "speed": 0,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Robot",
+      "title": "Робот",
+      "group": "Танцы",
+      "frames": 64,
+      "pose": 11,
+      "fx": "burst",
+      "events": [
+        9,
+        25,
+        41,
+        57
+      ],
+      "speed": 0,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Bounce",
+      "title": "В ритм",
+      "group": "Танцы",
+      "frames": 32,
+      "pose": 12,
+      "fx": "impact",
+      "events": [
+        4,
+        20
+      ],
+      "speed": 0,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Skate",
+      "title": "Глайд",
+      "group": "Танцы",
+      "frames": 48,
+      "pose": 11,
+      "fx": "step",
+      "events": [
+        0,
+        24
+      ],
+      "speed": 0,
+      "repeat": 2,
+      "loop": true
+    },
+    {
+      "id": "Float",
+      "title": "Левитация",
+      "group": "Танцы",
+      "frames": 96,
+      "pose": 42,
+      "fx": "orbit",
+      "events": [
+        22,
+        52
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Idle",
+      "title": "Дыхание",
+      "group": "Ожидание",
+      "frames": 96,
+      "pose": 28,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Look",
+      "title": "Оглядеться",
+      "group": "Ожидание",
+      "frames": 96,
+      "pose": 27,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Listen",
+      "title": "Прислушаться",
+      "group": "Ожидание",
+      "frames": 72,
+      "pose": 31,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Sleepy",
+      "title": "Засыпает",
+      "group": "Ожидание",
+      "frames": 112,
+      "pose": 71,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Stretch",
+      "title": "Потянуться",
+      "group": "Ожидание",
+      "frames": 84,
+      "pose": 38,
+      "fx": "stars",
+      "events": [
+        30
+      ],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    },
+    {
+      "id": "Balance",
+      "title": "На одной лапе",
+      "group": "Ожидание",
+      "frames": 80,
+      "pose": 40,
+      "fx": "",
+      "events": [],
+      "speed": 0,
+      "repeat": 1,
+      "loop": true
+    }
+  ],
+  "presets": [
+    {
+      "title": "Разгон и прыжок",
+      "items": [
+        {
+          "id": "RunIn",
+          "repeat": 1
+        },
+        {
+          "id": "Run",
+          "repeat": 4
+        },
+        {
+          "id": "RunOut",
+          "repeat": 1
+        },
+        {
+          "id": "Jump",
+          "repeat": 1
+        },
+        {
+          "id": "Win",
+          "repeat": 1
+        }
+      ],
+      "version": 1,
+      "blend": 6,
+      "loop": true
+    },
+    {
+      "title": "На сцене",
+      "items": [
+        {
+          "id": "Groove",
+          "repeat": 2
+        },
+        {
+          "id": "Disco",
+          "repeat": 2
+        },
+        {
+          "id": "Spin",
+          "repeat": 1
+        },
+        {
+          "id": "Robot",
+          "repeat": 1
+        },
+        {
+          "id": "Bow",
+          "repeat": 1
+        }
+      ],
+      "version": 1,
+      "blend": 6,
+      "loop": true
+    },
+    {
+      "title": "Встреча",
+      "items": [
+        {
+          "id": "Look",
+          "repeat": 1
+        },
+        {
+          "id": "Hello",
+          "repeat": 1
+        },
+        {
+          "id": "Hug",
+          "repeat": 1
+        },
+        {
+          "id": "Wink",
+          "repeat": 1
+        }
+      ],
+      "version": 1,
+      "blend": 6,
+      "loop": true
+    },
+    {
+      "title": "Успех",
+      "items": [
+        {
+          "id": "Listen",
+          "repeat": 1
+        },
+        {
+          "id": "Star",
+          "repeat": 1
+        },
+        {
+          "id": "Clap",
+          "repeat": 1
+        },
+        {
+          "id": "Joy",
+          "repeat": 1
+        }
+      ],
+      "version": 1,
+      "blend": 6,
+      "loop": true
+    },
+    {
+      "title": "Пока ждём",
+      "items": [
+        {
+          "id": "Idle",
+          "repeat": 1
+        },
+        {
+          "id": "Sleepy",
+          "repeat": 1
+        },
+        {
+          "id": "Stretch",
+          "repeat": 1
+        },
+        {
+          "id": "Balance",
+          "repeat": 1
+        }
+      ],
+      "version": 1,
+      "blend": 6,
+      "loop": true
+    },
+    {
+      "title": "Показ коллекции",
+      "items": [
+        {
+          "id": "Strut",
+          "repeat": 2
+        },
+        {
+          "id": "OfferLeft",
+          "repeat": 1
+        },
+        {
+          "id": "OfferRight",
+          "repeat": 1
+        },
+        {
+          "id": "Nod",
+          "repeat": 1
+        }
+      ],
+      "version": 1,
+      "blend": 6,
+      "loop": true
+    },
+    {
+      "title": "Трюки",
+      "items": [
+        {
+          "id": "Hop",
+          "repeat": 1
+        },
+        {
+          "id": "Tuck",
+          "repeat": 1
+        },
+        {
+          "id": "SideHop",
+          "repeat": 1
+        },
+        {
+          "id": "Float",
+          "repeat": 1
+        },
+        {
+          "id": "Spin",
+          "repeat": 1
+        },
+        {
+          "id": "HighFive",
+          "repeat": 1
+        }
+      ],
+      "version": 1,
+      "blend": 6,
+      "loop": true
+    }
+  ],
+  "groups": [
+    "Движение",
+    "Прыжки",
+    "Жесты",
+    "Эмоции",
+    "Танцы",
+    "Ожидание"
+  ]
+}

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><title>Drama Cut</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'sha256-QHspYcLLOKSarKa9WCONpLgp80qJjPebMyusqjGSeoo='; img-src 'self' blob: data:; media-src file:; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
+<link rel="stylesheet" href="../assets/type.css"><link rel="stylesheet" href="skin.css">
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+<link rel="stylesheet" href="../assets/fonts/all.css"><link rel="stylesheet" href="studio.css">
+</head><body>
+<header>
+ <button id="home" class="brand" title="Все проекты"><img src="../assets/face.png" alt="">DRAMA CUT</button>
+ <div class="tools editing"><button id="open" title="Новый проект" data-i="plus"></button><button id="undo" data-i="undo-2" title="Отменить"></button><button id="redo" data-i="redo-2" title="Повторить"></button></div>
+ <div id="name" class="editing row"><input id="projectName" maxlength="98" aria-label="Название проекта"><span id="sync"></span></div>
+ <div class="tools right">
+ <button class="editing" id="restore" title="Импорт титров SRT или проекта JSON" data-i="folder-open"></button>
+ <button class="editing" id="save" title="Скачать проект JSON" data-i="save"></button>
+ <button id="prefs" data-i="settings" title="Настройки"></button>
+ <button id="export" data-i="arrow-up-right" class="white editing">Экспорт</button></div>
+</header>
+<section id="start">
+ <section id="landing">
+  <article><span class="over">DRAMA RECORD  /  STUDIO</span><h1>Новый монтаж</h1>
+   <p>Перетяните сюда видео или звук</p>
+   <div class="row"><button id="browse" class="white" data-i="plus">Выбрать файл</button><button id="openModels" class="frost" data-i="download">Модели</button></div>
+  </article>
+  <img src="../assets/hero.webp" draggable="false" alt="">
+ </section>
+ <div class="row shelf"><h2>Проекты</h2><span id="numProjects"></span><input id="filter" type="search" placeholder="Найти проект" aria-label="Найти проект"></div>
+ <div id="projects"></div>
+</section>
+<main hidden>
+ <aside class="transcript glass">
+  <div class="seg row" id="leftTabs"><button class="active" data-page="script">Субтитры</button><button data-page="cut">Фрагменты</button></div>
+  <section id="script">
+   <div class="row engine"><select id="engine" title="Распознавание речи"></select><button id="recognize" data-i="rotate-ccw" title="Распознать заново"></button><button id="add" data-i="plus" title="Добавить или разделить реплику"></button></div>
+   <div id="cues"></div>
+   <div id="times" class="row"><input type="number" step=".01" min="0" aria-label="Начало реплики" id="from"><span>—</span><input type="number" step=".01" min="0" aria-label="Конец реплики" id="to"><span>с</span><button id="del" data-i="trash" title="Убрать реплику"></button></div>
+  </section>
+  <section id="cut" hidden>
+   <div class="row heading"><h2>Нарезка</h2><button id="reset" title="Вернуть весь исходник" data-i="rotate-ccw"></button></div>
+   <div id="pieces"></div>
+   <div class="formCard"><div class="row"><span>Паузы от</span><select id="minPause"><option value=".4">0,4 с</option><option value=".6">0,6 с</option><option value="1">1 с</option></select></div>
+   <button id="deSilence" class="frost" data-i="audio-waveform">Убрать паузы</button></div>
+  </section>
+ </aside>
+ <section class="view">
+  <div id="stage"><div id="screen"><video playsinline></video><canvas id="paint"></canvas></div></div><audio id="bed" preload="auto"></audio>
+  <div id="transport" class="row"><button id="mute" data-i="volume-2" title="Звук в превью"></button><button id="back" data-i="skip-back" title="Предыдущая реплика"></button><button id="play" data-i="play" title="Пробел"></button><button id="next" data-i="skip-forward" title="Следующая реплика"></button><button id="big" data-i="expand" title="Развернуть превью"></button></div>
+ </section>
+ <aside class="inspector glass">
+  <div class="seg row" id="rightTabs"><button data-page="style" class="active">Стиль</button><button data-page="graphics">Вставки</button><button data-page="sound">Звук</button></div>
+  <section id="style" class="scroll">
+    <div id="sceneLine" class="row heading"><h2>Мир</h2><select id="scene"></select></div>
+    <div class="row heading"><h2>Титры</h2><button id="showText" data-i="eye" title="Показать или скрыть"></button><button data-i="case-upper" title="Все прописные" id="caps"></button></div>
+    <div id="styles"></div>
+    <div class="row fontpick"><select id="font" aria-label="Шрифт"></select><input id="color" type="color" title="Цвет титров"></div>
+    <label>Размер <input type="range" min="60" max="150" id="size"><output></output></label>
+    <label>Высота <input type="range" min="12" max="87" id="y"><output></output></label>
+    <div class="row compact"><span>Начертание</span><select id="weight"><option value="0">По стилю</option><option value="500">Среднее</option><option value="700">Жирное</option><option value="900">Чёрное</option></select></div>
+  </section>
+  <section id="graphics" class="scroll" hidden>
+   <h2>Моушен</h2><div class="stack"><select id="effect"></select>
+   <input id="overlayText" maxlength="120" placeholder="Текст вставки"><button id="photoPick" data-i="image" class="frost">Выбрать фото</button>
+   <div class="row compact">Длительность, с <input type="number" id="effectDuration" value="1.25" min=".05" step=".05"></div>
+   <button class="white" id="put" data-i="plus">Вставить по курсору</button></div>
+   <div id="layers"></div>
+  </section>
+  <section id="sound" class="scroll" hidden>
+   <h2>Звук</h2>
+   <div class="formCard"><b>Оригинал</b>
+    <label>Уровень <input type="range" id="voice" min="0" max="100"><output></output></label>
+    <label class="check"><input type="checkbox" id="enhance">Выровнять речь при экспорте</label>
+    <button class="frost" id="extract" data-i="download">Отделить в WAV</button></div>
+   <div class="formCard"><div class="row">Отдельная дорожка<button id="removeTrack" data-i="x" title="Убрать дополнительный звук"></button></div>
+    <button id="music" class="frost" data-i="music">Добавить аудио</button>
+    <div id="trackOpts"><label>Уровень <input id="musicGain" type="range" min="0" max="100"><output></output></label>
+    <div class="row compact">Сдвиг, с <input type="number" id="offset" step=".1"></div>
+    <button id="replaceTrack" class="frost">Заменить оригинал</button></div>
+   </div>
+   <p class="muted">WAV сохраняет текущий микс. Для видео без звука выберите соответствующий вариант экспорта.</p>
+  </section>
+  <section id="director" hidden>
+    <div class="row heading"><h2>Монтаж</h2><button data-i="settings" id="connections" title="Подключения"></button></div>
+    <div class="row" id="providerLine"><select id="provider"><option value="giga">GigaChat</option><option value="codex">Codex</option></select><span id="connected"></span></div>
+    <div id="conversation" class="scroll"></div>
+    <div id="quick"><button>Убери длинные паузы</button><button>Добавь лаконичные вставки</button><button>Оставь самое важное за 15 секунд</button></div>
+    <div class="request"><textarea id="prompt" maxlength="4000" rows="3" placeholder="Как смонтировать ролик?"></textarea><button id="ask" title="Отправить" data-i="arrow-up"></button></div>
+    <small>Передаются только текст, тайминги и параметры монтажа</small>
+  </section>
+  <button id="toggleDirector" class="frost" data-i="sparkles">Монтаж с Codex</button>
+ </aside>
+ <footer class="glass">
+   <div class="row controls"><span id="pos"></span><span id="dur"></span>
+    <div class="trim row"><button id="in" title="Обрезать начало фрагмента по курсору">Начало</button><button id="split" data-i="scissors" title="Разрезать · S">Разрезать</button><button id="out" title="Обрезать конец фрагмента по курсору">Конец</button><button id="removePiece" data-i="trash" title="Удалить фрагмент"></button></div>
+    <button id="minus" data-i="zoom-out" title="Уменьшить"></button><button id="more" data-i="zoom-in" title="Увеличить"></button>
+    <select id="aspect" aria-label="Формат кадра"></select></div>
+   <div id="viewport"><div id="timeline"><canvas id="wave"></canvas><div id="pointer"></div><div class="edge" id="edgeStart" title="Потяните начало фрагмента"></div><div class="edge" id="edgeEnd" title="Потяните конец фрагмента"></div></div></div>
+ </footer>
+</main>
+<canvas id="aura" width="60" height="48"></canvas>
+<div id="drop" hidden>Открыть файл</div>
+<div id="busy" hidden><div class="glass"><span data-i="loader-circle"></span><b id="operation"></b><progress id="progress"></progress><button id="cancel" hidden>Остановить</button></div></div>
+<dialog id="prefsWindow" class="glass">
+  <div class="row heading"><h2>Настройки</h2><button data-i="x" data-close title="Закрыть"></button></div>
+  <nav class="row seg" id="prefTabs"><button data-page="speechTab">Модели</button><button data-page="connectTab">Подключения</button><button data-page="baseTab">Студия</button></nav>
+  <div class="scroll settingsBody">
+   <section id="speechTab">
+    <div class="row compact"><b>Распознавание</b><select id="preferred"></select></div>
+    <div class="row compact">Язык<select id="lang"><option value="ru">Русский</option><option value="auto">Автоматически</option><option value="en">English</option></select></div>
+    <label class="check"><input type="checkbox" id="autoSpeech">Сразу расставлять субтитры</label>
+    <div id="models"></div>
+   </section>
+   <section id="connectTab" hidden>
+    <div class="formCard"><div class="row compact"><h3>GigaChat</h3><span id="gigaState"></span></div>
+     <p>Вставьте ключ авторизации API. После проверки он сохранится в системном хранилище.</p>
+     <input type="password" id="key" autocomplete="off" placeholder="Ключ авторизации">
+     <select id="scope"><option value="GIGACHAT_API_PERS">Физическое лицо</option><option value="GIGACHAT_API_B2B">Бизнес</option><option value="GIGACHAT_API_CORP">Корпоративный</option></select>
+     <select hidden id="chatModel" aria-label="Модель GigaChat"></select><div class="row"><button class="white" id="gigaConnect">Подключить</button><button id="forgetKey">Забыть ключ</button></div>
+    </div>
+    <div class="formCard"><div class="row compact"><h3>Codex</h3><span id="cliState"></span></div><p>Использует вход через ChatGPT на этом компьютере.</p><button id="login" class="frost">Войти через браузер</button></div>
+    <label class="check"><input type="checkbox" id="extraConsent">Перед отправкой запроса ещё раз спрашивать меня</label>
+    <p>Запрос передаёт выбранному сервису текст и тайминги. Медиафайлы остаются на устройстве.</p>
+   </section>
+   <section id="baseTab" hidden>
+    <div class="formCard"><h3>Оформление</h3><label class="check"><input type="checkbox" id="motion">Плавные переходы интерфейса</label></div>
+    <div class="formCard"><h3>Экспорт</h3>
+    <label>Студия<input id="studio" maxlength="80"></label><label>Автор<input id="artist" maxlength="80" placeholder="Имя монтажёра"></label>
+    <label>Качество<select id="quality"><option value="high">Высокое</option><option value="small">Компактное</option></select></label>
+    <p>При экспорте исходные теги и главы удаляются. В файле сохраняются автор, студия и отметка о ручной правке в Drama Cut.</p></div>
+   </section>
+  </div>
+</dialog>
+<dialog id="delivery" class="glass"><div class="row heading"><h2>Экспорт</h2><button data-i="x" data-close></button></div>
+ <div class="stack"><select id="mode"><option value="mp4">Видео со звуком · MP4</option><option value="silent">Видео без звука · MP4</option><option value="wav">Только звук · WAV</option><option value="srt">Субтитры · SRT</option></select>
+ <div id="review"></div>
+ <div class="formCard" id="hand"><b>Финальная ручная правка</b><p>Выберите изменение и посмотрите результат в кадре. После ручной правки экспорт станет доступен.</p>
+   <button class="frost" id="manualSize">Увеличить титры на 5%</button><button class="frost" id="manualVol">Уменьшить громкость</button><button class="frost" id="manualTrim">Убрать последний кадр</button>
+ </div>
+ <button class="white" id="saveMovie" data-i="download">Сохранить</button></div></dialog>
+<dialog id="ai" class="glass"><h2>Drama Cut</h2><p id="details"></p><form method="dialog" class="row"><button value="no">Отмена</button><button class="white" id="accept" value="yes">Продолжить</button></form></dialog>
+<div id="notice" class="glass" popover="manual" hidden><span></span><button id="reveal">Показать</button><button id="hide" data-i="x"></button></div>
+<script type="module" src="edit.js"></script></body></html>
