@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="../assets/type.css"><link rel="stylesheet" href="skin.css">
 <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
 <link rel="stylesheet" href="../assets/fonts/all.css"><link rel="stylesheet" href="studio.css">
-<link rel="stylesheet" href="desk.css"></head><body>
+<link rel="stylesheet" href="desk.css"><link rel="stylesheet" href="finish.css"></head><body>
 <header>
  <button id="home" class="brand" title="Все проекты"><img src="../assets/face.png" alt="">DRAMA CUT</button>
  <div class="tools editing"><button id="open" title="Новый проект" data-i="plus"></button><button id="undo" data-i="undo-2" title="Отменить"></button><button id="redo" data-i="redo-2" title="Повторить"></button></div>
@@ -60,7 +60,7 @@
 
 <section class="scroll" id="graphics" hidden><div id="selectedArt"></div>
 <div class="row heading"><h2>Анимации</h2><button id="makeArt" data-i="sparkles" title="Нарисовать с Codex"></button></div>
-<div id="effects"></div><div id="libraryArt"></div></section>
+<select id="artGroup" aria-label="Коллекция"><option value="">Все эффекты</option><option value="black">DRAMA Black</option><option value="marker">Маркер</option><option value="type">Типографика</option><option value="camera">Камера</option><option value="classic">Классика</option></select><div id="effects"></div><div id="libraryArt"></div></section>
 <section class="scroll" id="grade" hidden><div class="row heading"><h2>Цвет</h2><button id="resetColor" data-i="rotate-ccw" title="Сбросить"></button></div>
 <select id="gradeTarget"><option value="all">Весь монтаж</option><option value="one">Выбранный клип</option></select><div id="looks"></div>
 <div id="tune"></div><button id="saveLook" class="frost" data-i="plus">Сохранить цвет</button></section>
@@ -69,9 +69,9 @@
 <button id="connections" data-i="settings" title="Подключения"></button><button id="expandChat" data-i="panel-right-open" title="Ширина"></button><button id="closeChat" data-i="x" title="Свернуть"></button></div>
 <div id="conversation" class="scroll"></div>
 <div id="working" hidden><i></i><span id="workText"></span><button data-i="square" id="stopChat" title="Остановить"></button></div>
-<div id="quick"><button>Убери длинные паузы</button><button>Объясни графикой</button><button>Тёплый кинематографичный цвет</button></div>
+<div id="quick"><button>Убери длинные паузы</button><button>Режиссура по речи</button><button>Нарисуй маркером</button><button>Тёплый кинематографичный цвет</button></div>
 <div class="composer"><div id="scope" class="row"></div><textarea id="prompt" rows="3" maxlength="4000" placeholder="Что изменить в монтаже?"></textarea>
-<div class="row"><select id="task"><option value="edit">Монтаж</option><option value="motion">Моушен</option><option value="image">Создать фото</option></select><button id="vision" title="Приложить кадр к запросу Codex" data-i="camera"></button><button id="ask" data-i="arrow-up" title="Отправить"></button></div></div>
+<div class="row"><select id="task"><option value="edit">Монтаж</option><option value="director">Режиссура</option><option value="motion">Моушен</option><option value="image">Создать фото</option></select><button id="vision" title="Приложить кадр к запросу Codex" data-i="camera"></button><button id="ask" data-i="arrow-up" title="Отправить"></button></div></div>
 </section><button id="toggleDirector" class="frost"></button></aside>
 <footer class="glass"><div id="resize" title="Высота таймлайна · двойной щелчок для сброса"></div>
 <div class="row controls"><span id="pos"></span><span id="dur"></span>

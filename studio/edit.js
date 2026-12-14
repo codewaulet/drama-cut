@@ -3,8 +3,10 @@ import {paint,locate,readyType,styles,fonts,srt} from '../assets/captions.js'
 import {makePlan as makeOld,scenes,typefaces,aspects,toSize,eligible,fromSrt} from './plan.js'
 import {id,clamp,empty,clip,normalize,duration,end,lines,cut,trim,detach,removePauses,apply,context,grade,graphic} from './sequence.js'
 import {craft,templates,artSize,renderGraphic,filter,wash,looks} from './motion.js'
+import {loadBlack,cameraFrame,cameraTile,recipeName,collection} from './black.js'
 import {timeline} from './timeline.js'
 import './connections.js'
+import './menus.js'
 const canvas=btn('paint'),ctx=canvas.getContext('2d',{alpha:false})
 const timestamp=t=>Math.floor(t/60).toString().padStart(2,'0')+':'+(t%60).toFixed(2).padStart(5,'0')
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)
@@ -49,6 +51,40 @@ function persist(){
  })
  return saving
 }
+// Style and cue selection transitions are view state only. Movie frames
+// always use the timeline timestamp, including the phrase-to-phrase fade.
+let transition=null,transitionFrame=0
+function transitionFrom(old,time,oldRows){
+ if(!info.settings.motion||busy||!old||matchMedia('(prefers-reduced-motion: reduce)').matches)return
+ cancelAnimationFrame(transitionFrame)
+ transition={old,time,rows:oldRows,start:null}
+ function refresh(){
+   if(!transition||!plan||busy){transition=null;return}
+   if(playing)return
+   draw(cursor)
+   if(transition)transitionFrame=requestAnimationFrame(refresh)
+ }
+ transitionFrame=requestAnimationFrame(refresh)
+}
+function captions(t){
+ const previous=transition
+ if(previous&&!busy){
+   previous.start??=performance.now()
+   const f=clamp((performance.now()-previous.start)/175,0,1)
+   const a=f*f*(3-2*f)
+   if(f<1){
+     ctx.save();ctx.globalAlpha=1-a
+     if(previous.old.captions)paint(ctx,playing?t:previous.time,previous.rows,previous.old)
+     ctx.restore()
+     ctx.save();ctx.globalAlpha=a
+     if(plan.captions)paint(ctx,t,rows,plan)
+     ctx.restore()
+     return
+   }
+   transition=null
+ }
+ if(plan.captions)paint(ctx,t,rows,plan)
+}
 let quitting=false
 window.onbeforeunload=e=>{
  if(!dirty||quitting)return
@@ -83,8 +119,26 @@ function shelf(){
 btn('filter').oninput=shelf
 
 const players=new Map()
+let dragTarget=null
+function positionHUD(){
+ btn('pos').textContent=timestamp(cursor);tl.pointer()
+ if(!btn('director').hidden)scope()
+ bounds()
+}
+function decoded(){
+ if(busy||!plan||playing)return
+ // A drag issues one seek at a time. Present each decoded frame before
+ // submitting the most recent pointer position to all active decoders.
+ if(dragTarget!==null){
+   if(visible(cursor).some(c=>player(c).seeking))return
+   const frame=dragTarget
+   dragTarget=null
+   draw(frame)
+   if(Math.abs(cursor-frame)>.0001)seek(cursor,true)
+ }else draw(cursor)
+}
 function closeMedia(){
- pause()
+ transition=null;dragTarget=null;pause()
  for(const v of players.values()){v.removeAttribute('src');v.load()}
  players.clear();source=plan=null;rows=[];cursor=0
 }
@@ -103,8 +157,12 @@ function edit(fn,scope='picture',key=null,quick=false,force=false){
    if(scope==='assistant')result.assistant++
    else if(scope){result.manual++;if(!result.edits.includes(scope))result.edits.push(scope)}
    if(!group||group!==key){prev.push({plan,selection});if(prev.length>75)prev.shift()}
+   const restyle=!quick&&['style','font','weight','force','captions','color'].some(k=>result[k]!==plan[k])
+   if(restyle)transitionFrom(plan,cursor,rows)
    group=key;future=[];plan=result;rows=lines(plan);cursor=Math.min(cursor,total());schedule()
-   if(quick){controls();seek(cursor);tl.render()}else update()
+   if(quick){controls();sync();tl.render()}
+   else if(restyle&&scope==='picture'){controls();inspector();draw(cursor)}
+   else update()
    return true
  }catch(e){message(e);return false}
 }
@@ -137,7 +195,7 @@ function player(c){
  if(!players.has(c.id)){
    const v=[...players.values()].includes(m.element)?m.element.cloneNode(true):m.element
    v.preload='auto';v.playsInline=true
-   v.onseeked=v.onloadeddata=()=>{if(!busy&&plan&&!playing)draw(cursor)}
+   v.onseeked=v.onloadeddata=decoded
    players.set(c.id,v)
  }
  return players.get(c.id)
@@ -177,8 +235,14 @@ function draw(time){
  if(!plan)return
  const w=canvas.width,h=canvas.height
  const t=Math.max(0,Math.min(time,total()-.0001))
- ctx.fillStyle='#101014';ctx.fillRect(0,0,w,h)
  const visuals=visible(t),audio=plan.clips.find(c=>active(c,t)&&media(c.media).kind==='audio'&&!plan.hidden.includes(c.lane))
+ // A seeking <video> temporarily exposes only its metadata. Keep the last
+ // complete composition on screen instead of clearing it to the background.
+ if(!busy&&visuals.some(c=>{const v=player(c);return v.seeking||v.readyState<2})){
+   positionHUD();return
+ }
+ ctx.fillStyle='#101014';ctx.fillRect(0,0,w,h)
+ ctx.save();cameraFrame(ctx,t,plan.graphics)
  const useWorld=audio&&world&&plan.world!==false&&source.media[0]?.kind==='audio'
  if(useWorld){
    const known=media(audio.media).known==='film',key=[plan.scene,w,h,known].join()
@@ -194,12 +258,12 @@ function draw(time){
    ctx.filter=filter(plan.grade,c.grade);ctx.drawImage(v,...rect);ctx.filter='none'
    wash(ctx,rect,plan.grade,c.grade);ctx.restore()
  }
+ ctx.restore()
  for(const g of plan.graphics)renderGraphic(ctx,t,g,plan)
- if(plan.captions&&!(useWorld&&plan.scene===1&&mediaClock(audio,t)>37.13&&rows[locate(rows,t)]?.text==='DRAMA RECORD.'))paint(ctx,t,rows,plan)
+ if(!(useWorld&&plan.scene===1&&mediaClock(audio,t)>37.13&&rows[locate(rows,t)]?.text==='DRAMA RECORD.'))captions(t)
  if(!busy){
    btn('aura').getContext('2d').drawImage(canvas,0,0,60,48)
-   btn('pos').textContent=timestamp(cursor);tl.pointer();if(!btn('director').hidden)scope()
-   bounds()
+   positionHUD()
  }
 }
 // Audio output can take hundreds of milliseconds to start. Driving that player
@@ -277,11 +341,20 @@ function sync(force=false){
  }
  draw(t)
 }
-function seek(t){
- cursor=clamp(t,0,total());clock=performance.now();master=null;sync(true);highlight()
+function seek(t,scrub=false,blend=false){
+ if(scrub||!blend&&Math.abs(cursor-t)>.04)transition=null
+ if(blend&&Math.abs(cursor-t)>.04)transitionFrom(plan,cursor,rows)
+ cursor=clamp(t,0,total());clock=performance.now();master=null
+ if(scrub&&dragTarget!==null&&visible(cursor).some(c=>player(c).seeking)){
+   positionHUD();highlight();return
+ }
+ dragTarget=null
+ sync(true)
+ if(scrub&&visible(cursor).some(c=>player(c).seeking))dragTarget=cursor
+ highlight()
 }
 function pause(){
- playing=false;master=null;btn('play').innerHTML=icon('play')
+ dragTarget=null;playing=false;master=null;btn('play').innerHTML=icon('play')
  for(const v of players.values())v.pause()
 }
 function toggle(){
@@ -310,8 +383,12 @@ function animate(now){
 }
 btn('play').onclick=toggle
 btn('mute').onclick=()=>{muted=!muted;btn('mute').innerHTML=icon(muted?'volume-x':'volume-2');sync()}
-btn('back').onclick=()=>seek(rows.findLast(c=>c.start<cursor-.12)?.start||0)
-btn('next').onclick=()=>seek(rows.find(c=>c.start>cursor+.02)?.start??total())
+function jump(row,fallback){
+ pause()
+ seek(row?row.start+Math.min(.12,(row.end-row.start)*.45):fallback,false,true)
+}
+btn('back').onclick=()=>jump(rows.findLast(c=>c.start<cursor-.16),0)
+btn('next').onclick=()=>jump(rows.find(c=>c.start>cursor+.02),total())
 btn('big').onclick=()=>btn('big').innerHTML=icon(document.body.classList.toggle('wide')?'shrink':'expand')
 async function transcribe(m,mode='auto',initial=false){
  if(!m||m.silent)return
@@ -465,7 +542,7 @@ btn('deSilence').onclick=()=>{
 }
 function bounds(){
  const c=selected(),g=chosen(),box=btn('bounds'),t=cursor
- const show=g&&t>=g.start&&t<g.end||c?.lane>0&&active(c,t)&&!plan.hidden.includes(c.lane)&&(c.lane!==2||c.scale!==1||media(c.media).kind==='image')
+ const show=g&&g.type!=='camera'&&t>=g.start&&t<g.end||c?.lane>0&&active(c,t)&&!plan.hidden.includes(c.lane)&&(c.lane!==2||c.scale!==1||media(c.media).kind==='image')
  box.hidden=!show||playing||busy
  if(box.hidden)return
  const o=g||c,[W,H]=g?artSize(canvas.width,canvas.height,g):geometry(c)
@@ -481,7 +558,7 @@ screen.onpointerdown=e=>{
    const [w,h]=o.nodes?artSize(canvas.width,canvas.height,o):geometry(o)
    return Math.abs(x-o.x)<w/canvas.width*.51&&Math.abs(y-o.y)<h/canvas.height*.55
  }
- const g=plan.graphics.findLast(g=>cursor>=g.start&&cursor<g.end&&hit(g))
+ const g=plan.graphics.findLast(g=>g.type!=='camera'&&cursor>=g.start&&cursor<g.end&&hit(g))
  const o=e.target.matches('#bounds i')?chosen()||selected():g||visible(cursor).findLast(hit)
  if(!o)return
  select(o.id);stageDrag={x,y,o,art:!!o.nodes,scale:e.target.matches('#bounds i')};screen.setPointerCapture(e.pointerId)
@@ -507,7 +584,7 @@ function focusRow(i,scroll=false){
  index=i;const r=rows[i]
  $('.cue.selected')?.classList.remove('selected')
  const row=btn('cues').children[i];row?.classList.add('selected')
- if(scroll&&!btn('script').hidden)row?.scrollIntoView({block:'nearest'})
+ if(scroll&&!btn('script').hidden)row?.scrollIntoView({block:'nearest',behavior:info.settings.motion?'smooth':'instant'})
  btn('times').hidden=!r
  if(r){
    btn('from').value=r.start.toFixed(3);btn('to').value=r.end.toFixed(3)
@@ -517,7 +594,11 @@ function textRows(){
  const list=btn('cues');list.replaceChildren()
  for(const [i,r] of rows.entries()){
    const box=el('div','cue'),input=el('textarea')
-   const go=()=>{pause();selection=r.clip;seek(r.start+Math.min(.15,(r.end-r.start)/2));focusRow(i);tl.render();inspector()}
+   const go=()=>{
+     pause()
+     if(selection!==r.clip){selection=r.clip;tl.render();inspector()}
+     seek(r.start+Math.min(.15,(r.end-r.start)/2),false,true);focusRow(i)
+   }
    input.value=r.text;input.rows=1;input.maxLength=500;input.onfocus=go
    input.oninput=()=>edit(p=>{const v=p.scripts[r.media][r.index];v.text=input.value.replace(/\n/g,' ');delete v.starts},'picture',input,true)
    input.onblur=()=>{group=null;if(!input.value.trim())textRows()}
@@ -641,12 +722,19 @@ function artFields(){
  const box=btn('selectedArt'),g=chosen();box.replaceChildren()
  if(!g)return
  const row=el('div','row heading')
- row.append(el('b','',g.type==='diagram'?'Схема · '+g.nodes.length:'Вставка'),action('save','В мои пресеты',()=>saveArt(g)),action('trash','Удалить',remove))
+ row.append(el('b','',g.type==='diagram'?'Схема · '+g.nodes.length:recipeName(g)||'Вставка'),action('save','В мои пресеты',()=>saveArt(g)),action('trash','Удалить',remove))
  box.append(row)
  const inputs=el('div','stack')
  const name=el('input');name.value=g.text;name.maxLength=140;name.placeholder='Текст'
  name.oninput=()=>withArt(v=>v.text=name.value,name);name.onblur=()=>group=null
  inputs.append(name)
+ if(g.type==='print'){
+   const detail=el('input');detail.value=g.detail;detail.placeholder='Вторая строка';detail.maxLength=80
+   detail.oninput=()=>withArt(v=>v.detail=detail.value,detail);detail.onblur=()=>group=null
+   const color=el('input');color.type='color';color.value=g.accent
+   color.onchange=()=>withArt(v=>v.accent=color.value)
+   const row=el('div','row artDetail');row.append(detail,color);inputs.append(row)
+ }
  for(const [i,n] of g.nodes.entries()){
    if(n.type!=='text'&&n.type!=='number')continue
    const field=el('input');field.value=n.text;field.maxLength=100
@@ -662,7 +750,8 @@ function artFields(){
    }
    box.append(palette)
  }
- box.append(transformFields(g,withArt))
+ if(g.type==='camera')box.append(slider('Сила движения',1,35,1,Math.round(g.strength*100),(x,k)=>withArt(v=>v.strength=x/100,k),'%'))
+ else box.append(transformFields(g,withArt))
 }
 function saveArt(g){
  shelfArt.unshift(structuredClone(g));shelfArt.length=Math.min(36,shelfArt.length)
@@ -671,24 +760,38 @@ function saveArt(g){
 function addArt(g){
  pause()
  const key=id(),a=Math.min(cursor,Math.max(0,total()-.35))
+ if(g.type==='print'&&!shelfArt.includes(g)){
+   const [w,h]=dimensions()
+   if(w>h)g={...g,scale:Math.min(g.scale,.43),y:.22}
+   else if(w===h)g={...g,scale:Math.min(g.scale,.62)}
+ }
  if(edit(p=>p.graphics.push({...g,id:key,start:a,end:Math.min(Math.max(a+.1,total()),a+g.end-g.start)}))){
    select(key);seek(a+.25);tl.reveal(chosen());btn('graphics').scrollTop=0
  }
+}
+function filterEffects(){
+ const key=btn('artGroup').value
+ for(const tile of all('#effects .tile'))tile.hidden=!!key&&tile.dataset.group!==key
+}
+btn('artGroup').onchange=filterEffects
+function thumbnailArt(c,g,k){
+ const x=c.getContext('2d')
+ x.clearRect(0,0,c.width,c.height)
+ if(g.type==='camera')cameraTile(x,g,k)
+ else renderGraphic(x,g.start+k*(g.end-g.start),{...g,x:.5,y:.5,scale:.9},plan||empty())
 }
 function effects(){
  for(const [node,items,saved] of [[btn('effects'),templates.map(t=>graphic({...craft(t),id:id()})),false],[btn('libraryArt'),shelfArt,true]]){
    node.replaceChildren()
    if(saved&&items.length)node.append(el('h2','','Мои вставки'))
    items.forEach((g,i)=>{
-     const b=action('',saved?g.text:templates[i][0],()=>addArt(g),'tile')
+     const b=action('',saved?g.text||recipeName(g):templates[i][0],()=>addArt(g),'tile')
      const c=el('canvas');c.width=320;c.height=178
      b.prepend(c)
-     const x=c.getContext('2d')
-     const paintTile=k=>{
-       x.clearRect(0,0,c.width,c.height)
-       renderGraphic(x,g.start+k*(g.end-g.start),{...g,x:.5,y:.5,scale:.9},plan||empty())
-     }
-     paintTile(.56)
+     b.dataset.group=collection(g)
+     const paintTile=k=>thumbnailArt(c,g,k)
+     const still=b.dataset.group==='marker'?.82:.56
+     paintTile(still)
      let raf
      b.onmouseenter=()=>{
        if(!info.settings.motion)return
@@ -696,7 +799,7 @@ function effects(){
        const draw=t=>{paintTile(((t-start)%1850)/1850);raf=requestAnimationFrame(draw)}
        raf=requestAnimationFrame(draw)
      }
-     b.onmouseleave=()=>{cancelAnimationFrame(raf);paintTile(.56)}
+     b.onmouseleave=()=>{cancelAnimationFrame(raf);paintTile(still)}
      if(saved){
        const del=el('i');del.innerHTML=icon('x');del.title='Убрать из моих вставок'
        del.onclick=e=>{e.stopPropagation();shelfArt.splice(i,1);localStorage.art=JSON.stringify(shelfArt);effects()}
@@ -705,6 +808,7 @@ function effects(){
      node.append(b)
    })
  }
+ filterEffects()
 }
 function gradeFields(){
  const c=selected(),choice=btn('gradeTarget')
@@ -745,7 +849,7 @@ function scope(){
  btn('scope').textContent=timestamp(cursor)+'  ·  '+(name||'Весь монтаж')
  const can=btn('task').value!=='image'&&btn('provider').value==='codex'
  btn('vision').hidden=!can;btn('vision').classList.toggle('on',vision)
- btn('prompt').placeholder=({motion:'Что объяснить в кадре?',image:'Опишите изображение…',edit:'Что изменить в монтаже?'})[btn('task').value]
+ btn('prompt').placeholder=({director:'Как раскрыть смысл ролика?',motion:'Что объяснить в кадре?',image:'Опишите изображение…',edit:'Что изменить в монтаже?'})[btn('task').value]
 }
 btn('provider').addEventListener('change',scope)
 btn('task').onchange=()=>{if(btn('task').value==='image'){btn('provider').value='codex';btn('provider').dispatchEvent(new Event('change'))}scope()}
@@ -765,7 +869,13 @@ function conversation(){
    if(v.media&&media(v.media)?.poster){const im=new Image();im.src=media(v.media).poster;box.append(im)}
    for(const key of v.graphics||[]){
      const g=plan.graphics.find(g=>g.id===key)
-     if(g)box.append(action('layers',timestamp(g.start).slice(0,5)+' · '+g.text,()=>{select(key);seek(g.start+(g.end-g.start)*.72);director(false);right('graphics')},'chip'))
+     if(g){
+       const name=g.text||recipeName(g)||'Вставка'
+       const card=action('',name,()=>{select(key);pause();seek(g.start+(g.end-g.start)*.78,false,true);tl.reveal(g);director(false);right('graphics')},'cueCard')
+       const c=el('canvas');c.width=184;c.height=104;thumbnailArt(c,g,.83)
+       const item=el('span');item.append(el('strong','',name),el('small','',timestamp(g.start)+' — '+timestamp(g.end)))
+       card.replaceChildren(c,item);box.append(card)
+     }
    }
    list.append(box)
  }
@@ -773,11 +883,13 @@ function conversation(){
  btn('working').hidden=!pending
  btn('ask').disabled=!!pending
  btn('quick').hidden=!!source.history.length||!!pending
- list.scrollTop=list.scrollHeight
+ const last=list.lastElementChild
+ if(!pending&&last?.classList.contains('reply'))last.scrollIntoView({block:'start',behavior:'instant'})
+ else list.scrollTop=list.scrollHeight
 }
 for(const [i,b] of all('#quick button').entries())b.onclick=()=>{
- btn('prompt').value=i===1?'Нарисуй анимированные схемы по смыслу речи по всему ролику.':b.textContent
- btn('task').value=i===1?'motion':'edit';scope();btn('prompt').focus()
+ btn('prompt').value=i===1?'Раскрой смысл речи на всей длине ролика. Подбери движения камеры и разные короткие визуальные пояснения.':i===2?'Всю длину ролика сверху маркер рисует разные линии и символы в такт речи, с короткими подписями.':b.textContent
+ btn('task').value=i===1?'director':i===2?'motion':'edit';scope();btn('prompt').focus()
 }
 btn('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();btn('ask').click()}}
 btn('stopChat').onclick=()=>{if(pending){pending.cancel=true;api.cancelRequest();btn('workText').textContent='Останавливаю…'}}
@@ -786,7 +898,6 @@ function contextNow(){
 }
 function applyActions(actions,art=false){
  const result=apply(plan,source.media,actions,art)
- if(art&&actions.some(a=>a.op==='graphic')&&!result.graphics.some(g=>g.type==='diagram'&&g.nodes.length>=3&&!plan.graphics.find(x=>x.id===g.id)))throw Error('Получена слишком простая вставка. Уточните, что показать на схеме.')
  return edit(p=>Object.assign(p,result),'assistant')
 }
 btn('ask').onclick=async()=>{
@@ -798,12 +909,12 @@ btn('ask').onclick=async()=>{
  if(provider==='giga'?!info.gigaChat:!signedIn)return preferences('connectTab')
  const attach=vision&&provider==='codex'&&task!=='image'
  if((info.settings.extraConsent||attach)&&!await question((attach?'Вместе с текстом будет отправлен текущий кадр. ':'')+'Передать запрос в '+(provider==='giga'?'GigaChat':'Codex')+'?','Отправить'))return
- const onlyArt=task==='motion'||(/график|моуш[еэ]н|схем|инфограф|вставк/iu.test(request)&&!/нареж|выреж|удали пауз|сократ|обреж|звук|субтит|цветокор/iu.test(request))
+ const onlyArt=task==='motion'
  const job=pending={request,source,rev:revision,at:cursor}
  btn('workText').textContent=task==='image'?'Создаю изображение…':onlyArt?'Рисую графику…':'Собираю монтаж…'
  btn('prompt').value='';conversation();const before=total()
  try{
-   const result=task==='image'?await api.generate(request):await api.suggest({request,provider,onlyArt,context:contextNow(),fonts:typefaces,styles,frame:attach?thumbnail(880):null})
+   const result=task==='image'?await api.generate(request):await api.suggest({request,provider,task,onlyArt,context:contextNow(),fonts:typefaces,styles,frame:attach?thumbnail(880):null})
    if(job.cancel||source!==job.source||!result)return
    while(busy&&source===job.source&&!job.cancel)await new Promise(r=>setTimeout(r,180))
    if(job.cancel||source!==job.source)return
@@ -819,16 +930,14 @@ btn('ask').onclick=async()=>{
      const prior=plan
      const changed=applyActions(result.actions,onlyArt)
      art=plan.graphics.filter(g=>!prior.graphics.some(x=>equal(x,g))).map(g=>g.id)
-     text=changed?String(result.summary||'Готово').slice(0,440):'Подходящих изменений нет.'
+     text=changed?String(result.summary||'Готово').slice(0,440):(!result.actions.length&&result.summary?String(result.summary).slice(0,440):'Подходящих изменений нет.')
      if(changed){
        if(Math.abs(before-total())>.01)text+='\n'+before.toFixed(1)+' → '+total().toFixed(1)+' с'
        pause()
        if(art.length){
          const saved=/сохран[иь].{0,34}(пресет|шаблон)|добавь.{0,25}в (пресеты|мои вставки)/iu.test(request)
          if(saved)for(const key of art)saveArt(plan.graphics.find(g=>g.id===key))
-         const changed=art.map(k=>plan.graphics.find(g=>g.id===k))
-         const elements=changed.reduce((n,g)=>n+g.nodes.length,0)
-         text='Вставок · '+art.length+(elements?'    Слоёв · '+elements:'')+(saved?'\nСохранено в «Мои вставки».':'')
+         if(saved)text+='\nСохранено в «Мои вставки».'
        }
        if(art.length){select(art[0]);const a=chosen();seek(a.start+(a.end-a.start)*.72);tl.reveal(a)}
        else seek(Math.min(cursor,total()))
@@ -964,7 +1073,7 @@ api.request(async({id,name,args})=>{
    await api.response(id,name==='frame'?{image:thumbnail(950).split(',')[1]}:{...contextNow(),revision,projectId:source.id})
  }catch(e){await api.response(id,null,e.message)}
 })
-await readyType()
+await Promise.all([readyType(),loadBlack()])
 await Promise.allSettled(typefaces.filter(Boolean).map(f=>document.fonts.load('900 64px '+f,'Драма Drama')))
 projects=await api.projects();shelf();effects();requestAnimationFrame(animate)
 

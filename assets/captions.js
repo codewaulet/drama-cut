@@ -12,11 +12,22 @@ export function locate(cues,t){
  while(lo<hi){const m=(lo+hi)>>1;if(cues[m].start<=t)lo=m+1;else hi=m}
  return lo&&t<cues[lo-1].end?lo-1:-1
 }
-export function paint(ctx,t,cues,{style:s=0,y=.765,size=1,force=false,font:family,color,weight}={}){
- const row=cues[locate(cues,t)]
+const smooth=x=>clamp(x)**2*(3-2*clamp(x))
+export function paint(ctx,t,cues,options={}){
+ const i=locate(cues,t),row=cues[i]
  if(!row)return
+ if(options.version!==3)return phrase(ctx,t,row,options,1,0,false)
+ const prev=cues[i-1],next=cues[i+1],span=row.end-row.start
+ const change=prev&&Math.abs(prev.end-row.start)<.015
+ const amount=smooth((t-row.start)/Math.min(.105,span*.28))
+ const fade=next&&Math.abs(next.start-row.end)<.015?1:smooth((row.end-t)/Math.min(.095,span*.26))
+ if(change&&amount<1)phrase(ctx,prev.end-.001,prev,options,1-amount,-amount*28,true)
+ phrase(ctx,t,row,options,(change?amount:.36+.64*amount)*fade,(1-amount)*18,true)
+}
+function phrase(ctx,t,row,{style:s=0,y=.765,size=1,force=false,font:family,color,weight},opacity,shift,soft){
+ const alpha=ctx.globalAlpha*opacity
  const w=ctx.canvas.width,h=ctx.canvas.height,unit=Math.min(w,h*.85)/1080
- ctx.save();ctx.translate(w*.49,h*y);ctx.scale(unit,unit)
+ ctx.save();ctx.translate(w*.49,h*y);ctx.scale(unit,unit);ctx.translate(0,shift)
  const txt=force||[1,2,4,6,8].includes(s)?row.text.toUpperCase():row.text
  const words=txt.trim().split(/\s+/),n=words.length
  const dt=t-row.start, left=row.end-t
@@ -42,10 +53,11 @@ export function paint(ctx,t,cues,{style:s=0,y=.765,size=1,force=false,font:famil
  ctx.textBaseline='middle';ctx.textAlign='center'
  if(s===4)ctx.transform(1,-.046,-.2,1,0,0)
  let zoom=({0:.91+.09*hit,1:1.13-.13*a,2:.93+.07*a,5:.75+.25*hit,6:1.17-.17*a,8:.96+.04*a})[s]||1
+ if(soft)zoom=1+(zoom-1)*.52
  ctx.scale(zoom,zoom)
  ctx.translate(([1,4,8].includes(s)?1-a:0)*(s===4?-95:38),([0,3,7,9].includes(s)?1-a:0)*28)
  ctx.fillStyle=color||'#fff'
- const baseAlpha=(.56+.44*out(dt/.07))*(.56+.44*clamp(left/.055))
+ const baseAlpha=soft?alpha:alpha*(.56+.44*out(dt/.07))*(.56+.44*clamp(left/.055))
  const starts=row.starts?.length===n?row.starts:words.map((_,i)=>row.start+i*(row.end-row.start)/n)
  for(const [k,[i,j]] of lines.entries()){
    let x=-length(i,j)/2
@@ -59,7 +71,7 @@ export function paint(ctx,t,cues,{style:s=0,y=.765,size=1,force=false,font:famil
      if(s===9&&k===0&&lines.length===2)ctx.translate(-.14*(x+widths[m]*.5),4)
      const q=1+pulse*([0,3,5,7].includes(s)?.055:.018)
      ctx.scale(q,q)
-     ctx.globalAlpha=baseAlpha*([0,3,5,7].includes(s)?.66+.34*out((delta+.05)/.1):1)
+     ctx.globalAlpha=baseAlpha*([0,3,5,7].includes(s)?.72+.28*smooth((delta+.08)/.14):1)
      ctx.shadowColor='rgba(0,0,0,.8)';ctx.shadowBlur=15*unit;ctx.shadowOffsetY=4*unit
      ctx.lineWidth=fs*.062;ctx.lineJoin='round';ctx.strokeStyle='rgba(8,7,13,.44)';ctx.strokeText(words[m],0,0)
      ctx.shadowBlur=3*unit;ctx.shadowOffsetY=2*unit;ctx.fillText(words[m],0,0)

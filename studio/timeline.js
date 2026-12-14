@@ -1,3 +1,4 @@
+import {recipeName} from './black.js'
 import {btn,el,action,api,icon,notify} from './ui.js'
 import {end,clamp,trim,id} from './sequence.js'
 const label=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')+(s%1>.09?'.'+Math.round(s%1*10):'')
@@ -55,7 +56,7 @@ export function timeline({state,select,seek,pause,edit,remove,place,importMedia,
    const s=state(),m=g?null:s.media(c.media),a=g?c.start:c.at,b=g?c.end:end(c)
    const node=el('div','block '+(g?'fx':c.lane<0?'audio':m.kind)+(s.selection===c.id?' selected':''))
    node.dataset.key=c.id;node.style.left=gutter+a*px+'px';node.style.width=Math.max(4,(b-a)*px)+'px'
-   node.title=(g?c.text:m.name)+' · '+a.toFixed(2)+' — '+b.toFixed(2)+' с'
+   node.title=(g?c.text||recipeName(c)||'Графика':m.name)+' · '+a.toFixed(2)+' — '+b.toFixed(2)+' с'
    if(m?.poster&&c.lane>0){
      const strip=el('div','filmstrip');strip.style.backgroundImage='url("'+m.poster+'")';node.append(strip)
    }
@@ -70,7 +71,7 @@ export function timeline({state,select,seek,pause,edit,remove,place,importMedia,
      }
      node.append(wave)
    }
-   node.append(el('b','',g?c.text||'Графика':m.name))
+   node.append(el('b','',g?c.text||recipeName(c)||'Графика':m.name))
    for(const side of ['left','right']){
      const edge=el('span','handle '+side);edge.dataset.edge=side;node.append(edge)
    }
@@ -109,7 +110,7 @@ export function timeline({state,select,seek,pause,edit,remove,place,importMedia,
      const line=track(0,'textLane');line.firstChild.textContent='CC'
      for(const r of rows){
        const b=el('div','captionBar',r.text);b.style.left=gutter+px*r.start+'px';b.style.width=Math.max(1,(r.end-r.start)*px-1)+'px'
-       b.onpointerdown=e=>{e.stopPropagation();pause();select(r.clip);seek(r.start+.02);change('script')};line.append(b)
+       b.onpointerdown=e=>{e.stopPropagation();pause();select(r.clip);seek(r.start+Math.min(.14,(r.end-r.start)/2),false,true);change('script')};line.append(b)
      }
    }
    const ends=[]
@@ -128,11 +129,11 @@ export function timeline({state,select,seek,pause,edit,remove,place,importMedia,
  }
  host.onpointerdown=e=>{
    if(e.button!==0||e.target.closest('button,.laneTag'))return
-   pause();drag={scrub:true};view.setPointerCapture(e.pointerId);seek(time(e))
+   pause();drag={scrub:true};view.setPointerCapture(e.pointerId);seek(time(e),true)
  }
  view.onpointermove=e=>{
    if(!drag||!view.hasPointerCapture(e.pointerId))return
-   if(drag.scrub)return seek(time(e))
+   if(drag.scrub)return seek(time(e),true)
    const d=drag
    if(!d.moved&&Math.hypot(e.clientX-d.origin,e.clientY-d.sy)<3)return
    d.moved=true
@@ -170,7 +171,8 @@ export function timeline({state,select,seek,pause,edit,remove,place,importMedia,
  }
  view.onpointerup=e=>{
    const d=drag;drag=null;ghost?.remove()
-   if(!d||d.scrub)return
+   if(!d)return
+   if(d.scrub)return seek(time(e))
    if(d.next){
      const key=d.copy&&!d.side?id():d.key
      if(edit(p=>{

@@ -1,3 +1,4 @@
+import {blackTemplates,paintBlack} from './black.js'
 import {clamp,tones} from './sequence.js'
 const ease=x=>1-Math.pow(1-clamp(x,0,1),3)
 const palette=['#15161b','#ffad8b','#faf6ee','#ace0d7']
@@ -7,6 +8,7 @@ const label=(s,y=.5,size=70)=>n('text',.5,y,.82,.16,milk,{text:s,size,delay:.1})
 const panel=n('box',.5,.5,.985,.94,ink,{alpha:.91})
 const disc=(x,y,w,color,delay=0)=>n('circle',x,y,w,0,color,{delay,motion:'pop'})
 export const templates=[
+ ...blackTemplates,
  ['Винил',[panel,disc(.27,.5,.38,'#08090c'),...Array.from({length:6},(_,i)=>n('ring',.27,.5,.36-i*.036,0,'#44444b',{delay:i*.04,motion:'draw',size:3})),disc(.27,.5,.133,salmon,.16),disc(.27,.5,.023,ink,.25),n('wave',.704,.42,.37,.31,milk,{delay:.1}),{...label('РЕЛИЗ',.73,52),x:.7,w:.36}]],
  ['Сигнал',[panel,n('wave',.5,.4,.79,.43,mint,{motion:'left'}),label('НОВЫЙ ЗВУК',.77,55)]],
  ['Маршрут',[panel,...[.16,.5,.84].flatMap((x,i)=>[disc(x,.4,.13,[milk,salmon,mint][i],.11*i),{...label(['ЗАПИСЬ','МИКС','РЕЛИЗ'][i],.69,43),x,w:.245,delay:i*.12}]),... [.235,.575].map((x,i)=>n('arrow',x,.4,.18,0,milk,{delay:.14*i+.1,motion:'draw'}))]],
@@ -15,15 +17,15 @@ export const templates=[
  ['Стрелка',[n('arrow',.1,.78,.64,-.52,salmon,{motion:'draw',size:19}),n('ring',.82,.21,.13,0,milk,{motion:'pop',delay:.26,size:9})]],
  ['Титр',null,'title'],['Подпись',null,'tag'],['Заставка',null,'poster'],['Импульс',null,'pulse'],['Блик',null,'flash']
 ]
-export function craft([name,nodes,type='diagram'],start=0){
- return {type,text:type==='diagram'?name:'DRAMA RECORD',x:.5,y:type==='poster'||type==='pulse'?.5:.24,scale:type==='diagram'?.77:.92,start,end:start+(type==='flash'?.3:type==='pulse'?.65:2.1),nodes:structuredClone(nodes||[])}
+export function craft([name,nodes,type='diagram',props={}],start=0){
+ return {type,text:type==='diagram'?name:'DRAMA RECORD',x:.5,y:type==='poster'||type==='pulse'?.5:.24,scale:type==='diagram'?.77:.92,start,end:start+(type==='flash'?.3:type==='pulse'?.65:2.1),nodes:structuredClone(nodes||[]),...props}
 }
 export function artSize(w,h,g){
  const u=Math.min(w/1000,h/640)*g.scale
  return [1000*u,(g.type==='tag'?148:g.type==='title'?230:540)*u]
 }
 export function renderGraphic(ctx,t,g,p){
- if(t<g.start||t>=g.end)return
+ if(g.type==='camera'||t<g.start||t>=g.end)return
  const {width:w,height:h}=ctx.canvas
  const dt=t-g.start,len=g.end-g.start,k=dt/len,enter=ease(dt/.24),exit=ease((len-dt)/.2)
  const [width]=artSize(w,h,g)
@@ -31,7 +33,8 @@ export function renderGraphic(ctx,t,g,p){
  ctx.globalAlpha=g.opacity*exit
  ctx.translate(g.x*w,g.y*h);ctx.rotate(g.rotation*Math.PI/180);ctx.scale(width/1000,width/1000)
  ctx.textBaseline='middle';ctx.textAlign='center';ctx.lineCap='round';ctx.lineJoin='round'
- if(g.type==='diagram'){
+ if(g.type==='print')paintBlack(ctx,g,k,enter)
+ else if(g.type==='diagram'){
    for(const v of g.nodes){
      const phase=(k-v.delay)/Math.min(.3,.48/len,1-v.delay)
      if(phase<=0)continue

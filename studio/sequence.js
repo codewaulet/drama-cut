@@ -5,7 +5,9 @@ export const end=c=>c.at+c.out-c.in
 export const duration=p=>Math.max(0,...p.clips.map(end),...p.graphics.map(c=>c.end))
 export const minSpan=.05
 export const tones={exposure:0,contrast:0,saturation:0,warmth:0,tint:0,fade:0}
-export const artTypes=['diagram','title','tag','poster','pulse','flash','photo','cover']
+export const artTypes=['diagram','title','tag','poster','pulse','flash','photo','cover','print','camera']
+export const motifs=['portrait','session','invite','dj','listen','standing','marker','orbit','heart','arrow','rabbit','eyes','wave','echo','focus','lyrics','counter','sweep','record']
+export const movements=['push','pan','breathe','pull']
 const check=(condition,text)=>{if(!condition)throw Error(text)}
 const num=(n,a,b)=>{check(Number.isFinite(n)&&n>=a-.00001&&n<=b+.00001,'Значение вне диапазона '+a+'…'+b);return clamp(n,a,b)}
 const str=(s,max=150)=>{check(typeof s==='string'&&s.length<=max,'Проверьте текст или идентификатор');return s}
@@ -42,11 +44,23 @@ export function node(o){
    color:hex(o.color||'#ffffff'),fill:o.fill!==false,text:str(o.text||'',100),size:num(o.size??48,1,400),
    delay:num(o.delay??0,0,.98),motion:pick(o.motion??'rise',['rise','pop','draw','left','spin','still','drop','count']),alpha:num(o.alpha??1,0,1)}
 }
+function strokes(paths=[]){
+ check(Array.isArray(paths)&&paths.length<=10,'До 10 линий в рисунке')
+ return paths.map(line=>{
+   check(Array.isArray(line)&&line.length>=2&&line.length<=96,'В линии от 2 до 96 точек')
+   return line.map(p=>{
+     check(Array.isArray(p)&&p.length===2,'В точке нужны x и y')
+     return [num(p[0],0,1),num(p[1],0,1)]
+   })
+ })
+}
 export function graphic(g){
  const type=pick(g.type,artTypes),start=num(g.start,0,86400)
  const nodes=g.nodes||[]
  check(Array.isArray(nodes)&&nodes.length<=64&&(type!=='diagram'||nodes.length>0),'В графике нужны элементы, от 1 до 64')
- return {id:uid(g.id),type,text:str(g.text||''),start,end:num(g.end,start+minSpan,86400),...transform(g),nodes:nodes.map(node),accent:hex(g.accent||'#ffab89'),row:num(g.row??0,0,5)|0}
+ const extra=type==='print'?{motif:pick(g.motif,motifs),detail:str(g.detail||'',80),paths:strokes(g.paths)}:
+   type==='camera'?{motif:pick(g.motif,movements),strength:num(g.strength??.1,.01,.35)}:{}
+ return {id:uid(g.id),type,...extra,text:str(g.text||''),start,end:num(g.end,start+minSpan,86400),...transform(g),nodes:nodes.map(node),accent:hex(g.accent||(type==='print'?'#f5f5f5':'#ffab89')),row:num(g.row??0,0,5)|0}
 }
 export function normalize(raw,media){
  const p=empty()
@@ -133,7 +147,7 @@ export function detach(p,c){
 }
 export function context(p,media,selection,cursor,history=[]){
  const {manual,assistant,edits,engine,imported,...plan}=p
- return {plan,media:media.map(({id,name,duration,kind,silent,gaps})=>({id,name,duration,kind,silent,gaps})),selection,cursor,duration:duration(p),history:history.slice(-6).map(x=>({me:x.me,text:x.text.slice(0,1600)}))}
+ return {plan,speech:lines(p).map(({start,end,text})=>({start,end,text})),media:media.map(({id,name,duration,kind,silent,gaps})=>({id,name,duration,kind,silent,gaps})),selection,cursor,duration:duration(p),history:history.slice(-6).map(x=>({me:x.me,text:x.text.slice(0,1600)}))}
 }
 export function apply(raw,media,actions,onlyArt=false){
  const p=structuredClone(raw)

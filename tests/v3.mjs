@@ -1,3 +1,4 @@
+import {assertScrub} from './scrub.mjs'
 import {assertPreview} from './playback.mjs'
 import {_electron as electron} from 'playwright'
 import {resolve,join} from 'node:path'
@@ -54,6 +55,16 @@ try{
  await p.fill('#projectName','DRAMA RECORD · Сессия');await p.locator('#projectName').blur()
  await shot('desk')
  await assertPreview(p)
+ await assertScrub(p)
+ await click('[data-page=style]')
+ await click('#font');await p.fill('.listMenu .listSearch','manrope')
+ await p.keyboard.press('Enter')
+ assert.equal(await p.inputValue('#font'),'manrope')
+ await click('#undo')
+ await click('#color');await p.waitForSelector('.listMenu .hexCode')
+ await p.keyboard.press('Escape')
+ assert.equal(await p.locator('.listMenu:popover-open').count(),0)
+ await click('[data-page=clipTab]')
  const bridgePath=join(profile,'studio-v2/integration/session.json')
  child=spawn(process.execPath,['studio/mcp.cjs',bridgePath])
  let seq=0
@@ -108,7 +119,11 @@ try{
  await call('seek',{seconds:1.55})
  await drag('#bounds',6,-51);await shot('layers')
  await click('[data-page=grade]');await click('#looks .tile:nth-child(2)');await shot('color')
- await click('[data-page=graphics]');await shot('effects');await click('#effects .tile:nth-child(1)')
+ await click('[data-page=graphics]');await shot('effects')
+ await click('#artGroup');await click('.listMenu .choice:has-text("Камера")')
+ assert.equal(await p.locator('#effects .tile:visible').count(),4)
+ await click('#artGroup');await click('.listMenu .choice:has-text("Все эффекты")')
+ await click('#effects .tile:nth-child(1)')
  await drag('#bounds',5,27)
  console.log('graphics',(await state()).plan.graphics.map(g=>g.y))
  await shot('motion')
@@ -128,7 +143,7 @@ try{
  await choose(['vinyl.png','voice.wav'])
  await click('#open');await ready();await p.waitForTimeout(540)
  await p.fill('#projectName','Винил · студия');await p.locator('#projectName').blur()
- await click('#aspect');await p.selectOption('#aspect','16:9')
+ await click('#aspect');await click('.listMenu .choice:has-text("16:9")')
  await p.waitForTimeout(550)
  const s=await state()
  const motionPath=join(dir,'test-motion.json')
