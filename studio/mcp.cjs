@@ -29,7 +29,7 @@ readline.createInterface({input:process.stdin}).on('line',async line=>{
  try{msg=JSON.parse(line)}catch{return send(null,null,{code:-32700,message:'Parse error'})}
  const {method,id,params}=msg
  if(id===undefined)return
- if(method==='initialize')return send(id,{protocolVersion:['2025-11-25','2025-06-18','2025-03-26','2024-11-05'].includes(params.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'drama-cut',version:'3.0.0'}})
+ if(method==='initialize')return send(id,{protocolVersion:['2025-11-25','2025-06-18','2025-03-26','2024-11-05'].includes(params.protocolVersion)?params.protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'drama-cut',version:require('../package.json').version}})
  if(method==='ping')return send(id,{})
  if(method==='tools/list')return send(id,{tools})
  if(method!=='tools/call')return send(id,undefined,{code:-32601,message:'Method not found'})

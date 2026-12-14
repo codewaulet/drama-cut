@@ -1,3 +1,4 @@
+import {assertPreview} from './playback.mjs'
 import {_electron as electron} from 'playwright'
 import {resolve,join} from 'node:path'
 import fs from 'node:fs'
@@ -15,7 +16,7 @@ if(!process.env.DRAMA_FIXTURES){
  render('vinyl.png','-i','color=color=0xE5815B:size=1280x720','-frames:v','1')
 }
 const profile=fs.mkdtempSync(join(dir,'v3test-')),prog=process.argv[2]
-const app=await electron.launch({...(prog?{executablePath:resolve(prog)}:{}),args:[...prog?[]:['.'],'--user-data-dir='+profile]})
+const app=await electron.launch({...(prog?{executablePath:resolve(prog)}:{}),args:[...prog?[]:['.'],'--mute-audio','--user-data-dir='+profile]})
 const p=await app.firstWindow()
 const errors=[]
 p.setDefaultTimeout(7500)
@@ -52,6 +53,7 @@ try{
  console.log('assets',await p.locator('.asset').count())
  await p.fill('#projectName','DRAMA RECORD · Сессия');await p.locator('#projectName').blur()
  await shot('desk')
+ await assertPreview(p)
  const bridgePath=join(profile,'studio-v2/integration/session.json')
  child=spawn(process.execPath,['studio/mcp.cjs',bridgePath])
  let seq=0
@@ -79,6 +81,11 @@ try{
  await call('seek',{seconds:2.5});await click('#split')
  const before=await state()
  assert.equal(before.plan.clips.length,2)
+ // A split with no intervening edits must not restart the decoder or sound.
+ await call('seek',{seconds:1.75})
+ await call('frame')
+ await assertPreview(p,3)
+ await call('seek',{seconds:2.5})
  await drag('.block.selected .handle.right',-100,0)
  const after=await state();console.log('trim',after.duration);assert.ok(after.duration<before.duration)
  await drag('.block.selected .handle.right',58,0);assert.ok((await state()).duration>after.duration)

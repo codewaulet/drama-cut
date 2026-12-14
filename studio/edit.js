@@ -202,40 +202,109 @@ function draw(time){
    bounds()
  }
 }
+// Audio output can take hundreds of milliseconds to start. Driving that player
+// with performance.now() seeks it back into buffering before it gets going.
+let master=null
+const followers=new WeakMap()
+function follow(v,drift,now){
+ // Correct small differences between decoders gradually. Only a secondary
+ // player with a persistent large offset may need a discontinuous correction.
+ let state=followers.get(v)
+ if(!state){state={since:now,rate:1};followers.set(v,state)}
+ const error=Math.abs(drift)
+ if(error<.4||v.seeking)state.since=now
+ if(now-state.since>700){
+   v.currentTime=Math.max(0,v.currentTime+drift)
+   state.since=now
+ }
+ const rate=error<.035||v.seeking?1:drift>0?1.06:.94
+ if(state.rate!==rate){v.playbackRate=rate;state.rate=rate}
+}
+function contiguous(a,b){
+ return a.lane===b.lane&&a.media===b.media&&Math.abs(end(a)-b.at)<.000001&&Math.abs(a.out-b.in)<.000001
+}
+function handoff(from,to){
+ // A plain split changes the clip id, not the underlying playback stream.
+ for(const c of plan.clips){
+   if(!active(c,from)||active(c,to))continue
+   const v=players.get(c.id)
+   if(!v||v.paused)continue
+   const next=plan.clips.find(n=>active(n,to)&&contiguous(c,n))
+   if(!next)continue
+   const spare=players.get(next.id)
+   if(spare)players.set(c.id,spare)
+   else players.delete(c.id)
+   players.set(next.id,v)
+ }
+}
 function sync(force=false){
  if(!plan||busy)return
  const t=Math.min(cursor,Math.max(0,total()-.0001))
- const live=new Set()
+ const live=new Set(),tracks=[]
+ let next=null
  for(const c of plan.clips){
-   if(!active(c,t)||media(c.media).kind==='image')continue
-   const v=player(c);live.add(v)
-   const at=mediaClock(c,t)
-   v.muted=muted||plan.muted.includes(c.lane)
+   const m=media(c.media)
+   if(m.kind==='image')continue
+   if(!active(c,t)){
+     if(c.at>t&&c.at-t<.6&&(!next||c.at<next.at))next=c
+     continue
+   }
+   const v=player(c)
+   live.add(v)
+   const audible=!m.silent&&!plan.muted.includes(c.lane)&&c.volume*plan.voice>0
+   tracks.push({c,v,priority:(audible?2:0)+(c.lane<0?1:0)})
+   v.muted=muted||!audible
    v.volume=clamp(plan.voice*c.volume*Math.min(1,c.fadeIn?(t-c.at)/c.fadeIn:1,c.fadeOut?(end(c)-t)/c.fadeOut:1),0,1)
-   if(force||Math.abs(v.currentTime-at)>.095&&!v.seeking)v.currentTime=at
-   if(playing&&v.paused&&!v.ended)v.play().catch(()=>{})
  }
  for(const v of players.values())if(!live.has(v)&&!v.paused)v.pause()
+ if(next&&!tracks.some(({c})=>contiguous(c,next))){
+   const v=player(next)
+   if(!v.seeking&&Math.abs(v.currentTime-next.in)>.0001)v.currentTime=next.in
+ }
+ // Keep the same clock through overlapping clips. Hand off only at a cut.
+ master=playing?(tracks.find(x=>x.v===master?.v)||tracks.reduce((best,x)=>!best||x.priority>best.priority?x:best,null)):null
+ const now=performance.now()
+ for(const {c,v} of tracks){
+   const at=mediaClock(c,t),delta=at-v.currentTime
+   if(force||v.paused||v===master?.v){
+     followers.delete(v)
+     if(v.playbackRate!==1)v.playbackRate=1
+     if((force&&Math.abs(delta)>.0001)||(v.paused&&(v.ended||Math.abs(delta)>.035)))v.currentTime=at
+   }else if(!v.seeking)follow(v,delta,now)
+   if(playing&&v.paused&&!v.ended)v.play().catch(e=>{
+     if(e.name!=='AbortError'&&playing&&master?.v===v){pause();message(e)}
+   })
+ }
  draw(t)
 }
 function seek(t){
- cursor=clamp(t,0,total());clock=performance.now()/1000-cursor;sync(true);highlight()
+ cursor=clamp(t,0,total());clock=performance.now();master=null;sync(true);highlight()
 }
 function pause(){
- playing=false;btn('play').innerHTML=icon('play')
+ playing=false;master=null;btn('play').innerHTML=icon('play')
  for(const v of players.values())v.pause()
 }
 function toggle(){
- if(playing)return pause()
+ if(playing){pause();bounds();return}
  if(!total())return
  if(cursor>=total()-.02)seek(0)
- clock=performance.now()/1000-cursor;playing=true;btn('play').innerHTML=icon('pause');sync()
+ clock=performance.now();playing=true;btn('play').innerHTML=icon('pause');sync()
 }
 let lastFrame=0
 function animate(now){
- if(playing&&plan&&!busy&&now-lastFrame>=1000/45){
-   lastFrame=now;cursor=Math.min(total(),now/1000-clock);sync();highlight()
-   if(cursor>=total())pause()
+ if(playing&&plan&&!busy&&now-lastFrame>=1000/60-.75){
+   lastFrame=now
+   const stamp=performance.now(),delta=Math.max(0,stamp-clock)/1000
+   clock=stamp
+   const length=total(),from=cursor
+   if(master){
+     const {c,v}=master
+     const at=v.ended?end(c):c.at+v.currentTime-c.in
+     if(!v.seeking)cursor=clamp(at,cursor,end(c))
+   }else cursor+=delta // timeline gaps, stills and graphics
+   if(cursor>=length-.000001){cursor=length;pause();draw(cursor);bounds()}
+   else{handoff(from,cursor);sync()}
+   highlight()
  }
  requestAnimationFrame(animate)
 }
