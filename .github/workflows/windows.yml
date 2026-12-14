@@ -1,0 +1,51 @@
+name: Check packaged Windows app
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packaged:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch and verify the private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $file = "Drama-Cut-$v-Win-x64.zip"
+          gh release download "v$v" -p $file -p SHA256SUMS
+          if ($LASTEXITCODE) { throw 'Release download failed' }
+          $hash = (Get-FileHash $file -Algorithm SHA256).Hash
+          if (!(Select-String -Path SHA256SUMS -SimpleMatch "$hash  $file")) { throw 'Hash mismatch' }
+          New-Item -ItemType Directory -Path Windows
+          tar -xf $file -C Windows
+          if ($LASTEXITCODE) { throw 'Failed to extract build' }
+          (Resolve-Path Windows/resources/app/bin).Path >> $env:GITHUB_PATH
+      - name: Test drag, trim, compositing, MCP and export with synthetic media
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { throw 'Test dependencies failed' }
+          node tests/v3.mjs 'Windows/Drama Cut.exe'
+          if ($LASTEXITCODE) { throw 'Editor test failed' }
+          foreach ($file in 'Layered.mp4','Separate.wav','Motion.mp4') {
+            ffmpeg -v error -xerror -i "work/qa/$file" -f null -
+            if ($LASTEXITCODE) { throw "Decode failed for $file" }
+          }
+          if (!(Select-String -Path work/qa/Test.srt -SimpleMatch ' --> ')) { throw 'SRT missing' }
+      - name: Save synthetic test screenshot for debugging
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-windows
+          path: work/qa/fail.jpg
+          if-no-files-found: ignore
+          retention-days: 1
