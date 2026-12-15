@@ -181,7 +181,7 @@ app.whenReady().then(async()=>{
  layout=await import('./plan.js');seq=await import('./sequence.js')
  const base=path.join(app.getPath('userData'),'studio-v2')
  baseDir=base
- updates=require('./updates.cjs').create(base,app,shell,safeStorage,dialog,()=>win)
+ updates=require('./updates.cjs').create(base,app,shell,dialog,()=>win)
  const seed=fs.existsSync(path.join(tools.bin,'seed.bin'))?path.join(tools.bin,'seed.bin'):path.join(__dirname,'../work/v2/seed.bin')
  library=createLibrary(base,seed,p=>{if(win&&!win.isDestroyed())win.webContents.send('progress',p)},fetch,tools.bin)
  bridge=require('./bridge.cjs').create(base,app,()=>win,library,tools.cli)

@@ -93,10 +93,10 @@
 <h2>Codex MCP</h2><p>Свяжите внешний Codex с открытым редактором. После подключения он сможет читать реплики, получать кадр, открывать проекты и применять правки. Изменения можно отменить.</p>
 <div class="formCard"><label class="check"><input id="bridgeEnabled" type="checkbox">Локальное подключение</label><p id="bridgeState"></p><button id="register" class="white">Добавить в Codex</button><button id="copyConfig" class="frost">Копировать конфигурацию</button></div>
 <p>Для регистрации перезапустите сессию Codex. Подключайте только доверенный клиент. Отключение здесь останавливает доступ и меняет ключ сеанса.</p></section>
-<section id="updateTab" hidden><h2>Обновления</h2><p>Закрытые релизы DRAMA RECORD</p>
+<section id="updateTab" hidden><h2>Обновления</h2><p>Разработчик — WorkAI</p>
 <div class="formCard"><h3 id="buildName">Drama Cut</h3><p id="releaseState"></p><button class="white" id="checkUpdate">Проверить обновления</button><button class="frost" id="downloadUpdate" hidden>Скачать и проверить</button><button id="releasePage" data-i="arrow-up-right">Релизы на GitHub</button></div>
-<div class="formCard"><h3>Доступ к репозиторию</h3><p>Для проверки в приложении используйте токен GitHub только для чтения Contents в drama-cut. Он хранится зашифрованным. Также можно открыть релизы в браузере.</p>
-<input id="ghToken" type="password" placeholder="Токен GitHub" autocomplete="off"><button id="ghSave" class="frost">Сохранить</button><button id="ghForget">Отключить</button>
+<div class="formCard"><h3>Публичные выпуски</h3><p>Drama Cut проверяет контрольную сумму архива перед сохранением. Установите новую версию в отдельную папку.</p>
+<button id="ghForget" hidden>Удалить старый токен с устройства</button>
 <label class="check"><input type="checkbox" id="autoUpdate">Проверять при запуске</label></div></section>
 <section id="speechTab"><h2>Модели речи</h2>
     <div class="row compact"><b>Распознавание</b><select id="preferred"></select></div>

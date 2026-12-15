@@ -102,23 +102,27 @@ test('Версии сравниваются численно',()=>{
  assert.ok(!updates.newer('3.1.9','4.0.0'))
 })
 
-test('Обновления проверяют SHA-256, не заменяют файл при повреждении и забывают токен',async t=>{
+test('Публичные обновления без авторизации проверяют SHA-256 и сохраняют файл при ошибке',async t=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'drama-updates-'))
  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
  const filePath=path.join(dir,'update.zip')
- const secure={isEncryptionAvailable:()=>true,encryptString:s=>Buffer.from(s).reverse(),decryptString:b=>b.reverse().toString()}
+ const legacy=path.join(dir,'release-token.dat')
  const digest='sha256:'+createHash('sha256').update('verified').digest('hex')
  const assets=['Mac-arm64','Win-x64'].map((arch,i)=>({name:'Drama-Cut-3.1.0-'+arch+'.zip',id:i+1,digest}))
  let response='corrupt',shown
  const fetcher=async(url,params)=>{
-   assert.equal(params.headers.Authorization,'Bearer key')
+   assert.equal(new Headers(params.headers).has('Authorization'),false)
+   assert.ok(url.startsWith('https://api.github.com/repos/codewaulet/drama-cut/releases/'))
    if(url.endsWith('/latest'))return Response.json({tag_name:'v3.1.0',assets})
    assert.ok(url.endsWith(process.platform==='darwin'?'/assets/1':'/assets/2'))
    return new Response(response)
  }
- const dispatch=updates.create(dir,{getVersion:()=> '3.0.0'},{showItemInFolder:f=>{shown=f}},secure,{showSaveDialog:async()=>({filePath})},()=>null,fetcher)
- assert.ok((await dispatch('save','key')).available)
- assert.ok((await dispatch('check')).auto)
+ const dispatch=updates.create(dir,{getVersion:()=> '3.0.0'},{showItemInFolder:f=>{shown=f}},{showSaveDialog:async()=>({filePath})},()=>null,fetcher)
+ assert.ok((await dispatch('check')).available)
+ assert.equal((await dispatch('state')).auto,false)
+ fs.writeFileSync(legacy,'old encrypted token')
+ assert.ok((await dispatch('auto',true)).auto)
+ assert.equal((await dispatch('check')).legacyToken,true)
  fs.writeFileSync(filePath,'old')
  await assert.rejects(dispatch('download'),/сумма/)
  assert.equal(fs.readFileSync(filePath,'utf8'),'old')
@@ -128,6 +132,8 @@ test('Обновления проверяют SHA-256, не заменяют ф�
  await dispatch('download')
  assert.equal(fs.readFileSync(filePath,'utf8'),response)
  assert.equal(shown,filePath)
- assert.equal((await dispatch('forget')).connected,false)
- await assert.rejects(dispatch('check'))
+ assert.equal((await dispatch('forget')).legacyToken,false)
+ assert.equal(fs.existsSync(legacy),false)
+ assert.ok((await dispatch('check')).auto)
+ assert.equal((await dispatch('auto',false)).auto,false)
 })

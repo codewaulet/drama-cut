@@ -1,9 +1,15 @@
 {
   "name": "drama-cut",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "private": true,
   "type": "module",
-  "description": "DRAMA RECORD video studio",
+  "description": "Drama Cut — desktop video editor by WorkAI for DRAMA RECORD",
+  "author": "WorkAI",
+  "homepage": "https://workai.ltd/studio",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/codewaulet/drama-cut.git"
+  },
   "main": "studio/main.cjs",
   "scripts": {
     "start": "electron .",

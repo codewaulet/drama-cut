@@ -1,4 +1,5 @@
-Drama Cut 3 / internal build
+Drama Cut 3 / Developed by WorkAI for DRAMA RECORD
+https://workai.ltd/studio
 
 Electron 41.10.7 and Chromium notices in notices/.
 Three.js in node_modules/three/LICENSE. Onest, Oswald, Unbounded and Lucide in assets/*LICENSE.

@@ -5,7 +5,7 @@ repo=codewaulet/drama-cut
 version=$(node -p "require('./package.json').version")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 [[ -z "$(git status --porcelain)" ]] || { echo "Сначала сохраните изменения в git"; exit 1; }
-[[ "$(gh repo view "$repo" --json visibility --jq .visibility)" = PRIVATE ]]
+[[ "$(gh repo view "$repo" --json visibility --jq .visibility)" = PUBLIC ]]
 commit=$(git rev-parse HEAD)
 [[ "$commit" = "$(gh api "repos/$repo/commits/main" --jq .sha)" ]] || { echo "Загрузите этот коммит в main"; exit 1; }
 if gh release view "v$version" -R "$repo" >/dev/null 2>&1; then
