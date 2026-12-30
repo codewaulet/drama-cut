@@ -1,7 +1,7 @@
 import {$,all,btn,api,icon,el,action,choices,tab,notify,message,question,info,signedIn,preferences} from './ui.js'
 import {paint,locate,readyType,styles,fonts,srt} from '../assets/captions.js'
 import {makePlan as makeOld,scenes,typefaces,aspects,toSize,eligible,fromSrt} from './plan.js'
-import {id,clamp,empty,clip,normalize,duration,end,lines,cut,trim,detach,removePauses,apply,context,grade,graphic} from './sequence.js'
+import {id,clamp,empty,clip,normalize,duration,end,lines,cut,trim,detach,placeRecording,removePauses,apply,applyWithAudio,context,grade,graphic,renderRate,exportSample,overlayClip} from './sequence.js'
 import {craft,templates,artSize,renderGraphic,filter,wash,looks} from './motion.js'
 import {loadBlack,cameraFrame,cameraTile,recipeName,collection} from './black.js'
 import {timeline} from './timeline.js'
@@ -17,7 +17,7 @@ const media=key=>source?.media.find(m=>m.id===key)
 const selected=()=>plan?.clips.find(c=>c.id===selection)
 const chosen=()=>plan?.graphics.find(g=>g.id===selection)
 const total=()=>duration(plan)
-const fps=()=>clamp(source.media.find(m=>m.kind==='video')?.fps||24,1,60)
+const fps=()=>renderRate(plan,source.media)
 const dimensions=()=>toSize(plan.width,plan.height,plan.aspect)
 const active=(c,t)=>t>=c.at-.000001&&t<end(c)-.000001
 const mediaClock=(c,t)=>clamp(c.in+t-c.at,c.in,Math.max(c.in,c.out-.00001))
@@ -440,7 +440,7 @@ async function importMedia(files){
    for(const m of await api.importFiles(files)){
      await prepare(m);source.media.push(m);added.push(m)
    }
-   pool();schedule();tab('leftTabs','mediaTab');return added
+   pool();clipFields();schedule();tab('leftTabs','mediaTab');return added
  }finally{status()}
 }
 btn('addMedia').onclick=()=>importMedia()
@@ -468,7 +468,7 @@ function pool(){
      if(await question('Убрать «'+m.name+'» из проекта? Файл останется на диске.','Убрать')){
        source.media.splice(source.media.indexOf(m),1)
        prev=prev.filter(x=>!x.plan.clips.some(c=>c.media===m.id))
-       future=[];pool();schedule();controls()
+       future=[];pool();schedule();controls();clipFields()
      }
    }
    box.ondragstart=e=>{e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-drama',m.id)}
@@ -653,6 +653,24 @@ function transformFields(o,change){
  }
  return box
 }
+async function analyzeAudio(fn){
+ const before=plan
+ status('Сопоставляю запись со звуком клипа…')
+ let result
+ try{result=await fn()}
+ finally{status()}
+ if(plan!==before)throw Error('Монтаж изменился. Повторите синхронизацию.')
+ return result
+}
+async function alignAudio(c,m){
+ if(busy||!m)return
+ const parts=await analyzeAudio(()=>api.alignAudio(c.media,m.id,c.in,c.out))
+ let key
+ if(edit(p=>key=placeRecording(p,c.id,m,parts),'sound')){
+   select(key);seek(selected().at);tl.reveal(selected())
+   notify('Звук синхронизирован · Фрагментов на A'+Math.abs(selected().lane)+' — '+parts.length+'. Исходный звук выключен.')
+ }
+}
 function clipFields(){
  const box=btn('inspected'),c=selected();box.replaceChildren()
  btn('deSilence').disabled=!c||media(c.media).silent
@@ -678,6 +696,16 @@ function clipFields(){
    },'frost withLabel'))
    audio.append(action(c.caption?'captions':'captions-off',c.caption?'Скрыть реплики':'Включить реплики',()=>withClip(v=>v.caption=!v.caption),'withLabel'))
    box.append(audio)
+   const recordings=source.media.filter(x=>x.id!==m.id&&!x.silent)
+   if(recordings.length){
+     const group=el('div','formCard'),input=el('select')
+     input.id='syncRecording';input.title='Внешняя запись'
+     input.setAttribute('aria-label',input.title)
+     choices(input,recordings.map(x=>[x.id,x.name]),(recordings.find(x=>x.audio)||recordings[0]).id)
+     const syncButton=action('audio-waveform','Синхронизировать звук',()=>alignAudio(c,media(input.value)).catch(message),'frost withLabel')
+     group.append(el('b','','Внешняя запись'),input,syncButton)
+     box.append(group)
+   }
  }
  if(c.lane>0){
    const fit=el('div','seg row')
@@ -769,6 +797,56 @@ function addArt(g){
    select(key);seek(a+.25);tl.reveal(chosen());btn('graphics').scrollTop=0
  }
 }
+const motionPacks=await api.motionPacks()
+for(const [i,pack] of motionPacks.entries()){
+ btn('artGroup').add(new Option(pack.name,'pack-'+i),1+i)
+}
+async function addAnimation(item){
+ if(!plan||busy)return
+ pause()
+ const at=cursor
+ let m=source.media.find(x=>x.src===item.src)
+ if(!m){
+   status('Открываю анимацию…')
+   try{
+     const [added]=await api.importFiles([item.file])
+     m=await prepare(added)
+     source.media.push(m);pool();schedule()
+   }finally{status()}
+ }
+ const [w,h]=dimensions()
+ const c=overlayClip(plan,m,at,item.y)
+ // Retain top placement on square and landscape canvases without cropping.
+ const fraction=Math.min(1,w*m.h/(h*m.w))
+ c.scale=Math.min(1,2*Math.min(c.y,1-c.y)/fraction)
+ if(c.scale<.04){c.y=.5;c.scale=1}
+ if(edit(p=>p.clips.push(c),'picture')){
+   select(c.id);seek(at+Math.min(.85,c.out/2));tl.reveal(c)
+ }
+}
+function motionTile(item,group){
+ const b=action('',item.title,()=>addAnimation(item).catch(message),'tile')
+ b.dataset.group=group
+ const v=el('video')
+ v.muted=true;v.loop=true;v.playsInline=true
+ if(item.poster)v.poster=item.poster
+ else{
+   v.preload='metadata';v.src=item.src
+   v.onloadedmetadata=()=>{if(v.paused)v.currentTime=Math.min(.85,v.duration/2)}
+ }
+ b.prepend(v)
+ b.onmouseenter=()=>{
+   if(!info.settings.motion)return
+   if(!v.src)v.src=item.src
+   v.play().catch(()=>{})
+ }
+ b.onmouseleave=()=>{
+   v.pause()
+   if(item.poster){v.removeAttribute('src');v.load()}
+   else if(v.readyState>=1)v.currentTime=Math.min(.85,v.duration/2)
+ }
+ return b
+}
 function filterEffects(){
  const key=btn('artGroup').value
  for(const tile of all('#effects .tile'))tile.hidden=!!key&&tile.dataset.group!==key
@@ -807,6 +885,9 @@ function effects(){
      }
      node.append(b)
    })
+ }
+ for(const [i,pack] of motionPacks.entries()){
+   for(const item of pack.clips)btn('effects').append(motionTile(item,'pack-'+i))
  }
  filterEffects()
 }
@@ -896,8 +977,11 @@ btn('stopChat').onclick=()=>{if(pending){pending.cancel=true;api.cancelRequest()
 function contextNow(){
  return context(plan,source.media,selection,cursor,source.history)
 }
-function applyActions(actions,art=false){
- const result=apply(plan,source.media,actions,art)
+async function applyActions(actions,art=false){
+ let result
+ if(!art&&Array.isArray(actions)&&actions.some(a=>a.op==='syncAudio')){
+   result=await analyzeAudio(()=>applyWithAudio(plan,source.media,actions,api.alignAudio))
+ }else result=apply(plan,source.media,actions,art)
  return edit(p=>Object.assign(p,result),'assistant')
 }
 btn('ask').onclick=async()=>{
@@ -928,7 +1012,7 @@ btn('ask').onclick=async()=>{
      text='Добавлено в медиа и на V'+c.lane+' · '+timestamp(at);file=m.id
    }else{
      const prior=plan
-     const changed=applyActions(result.actions,onlyArt)
+     const changed=await applyActions(result.actions,onlyArt)
      art=plan.graphics.filter(g=>!prior.graphics.some(x=>equal(x,g))).map(g=>g.id)
      text=changed?String(result.summary||'Готово').slice(0,440):(!result.actions.length&&result.summary?String(result.summary).slice(0,440):'Подходящих изменений нет.')
      if(changed){
@@ -977,6 +1061,8 @@ btn('restore').onclick=async()=>{
 const delivery=btn('delivery'),mode=()=>btn('mode').value
 function review(){
  const m=mode(),wav=m==='wav',s=m==='srt',ok=eligible(plan,m)
+ btn('frameRate').hidden=wav||s
+ btn('frameRate').value=String(plan.frameRate)
  const hasAudio=plan.voice&&plan.clips.some(c=>!media(c.media).silent&&!plan.muted.includes(c.lane)&&c.volume)
  const details=s?rows.length+' реплик':wav?'WAV · 48 кГц · стерео':dimensions().join(' × ')+' · '+fps()+' кадр/с'+(m==='silent'||!hasAudio?' · без звука':'')
  btn('review').textContent=timestamp(total())+' · '+details+(s?'':'\n'+[info.settings.artist,info.settings.studio||'Drama Cut'].filter(Boolean).join(' · ')+(ok?'\nРучная правка выполнена в Drama Cut':''))+(wav&&!hasAudio?'\nВключите дорожку звука.':'')
@@ -990,16 +1076,18 @@ function exportDialog(m='mp4'){pause();btn('mode').value=m;review();delivery.sho
 btn('export').onclick=()=>exportDialog()
 btn('extract').onclick=()=>exportDialog('wav')
 btn('mode').onchange=review
+btn('frameRate').onchange=()=>{edit(p=>p.frameRate=Number(btn('frameRate').value),'picture');review()}
 btn('manualSize').onclick=()=>{edit(p=>p.size=Math.min(1.5,p.size+.05));review()}
 btn('manualVol').onclick=()=>{edit(p=>p.voice=Math.max(.001,p.voice*.95),'sound');review()}
 btn('manualTrim').onclick=()=>{edit(p=>{for(const c of p.clips)if(c.out-c.in>.05+1/fps()&&Math.abs(end(c)-total())<.001)c.out-=1/fps()},'cut');review()}
 btn('cancel').onclick=()=>{cancel=true;btn('operation').textContent='Останавливаю…'}
-async function renderFrame(t){
+async function renderFrame(t,rate){
  await Promise.all(visible(t).map(async c=>{
-   if(media(c.media).kind==='image')return
+   const m=media(c.media)
+   if(m.kind==='image')return
    const v=player(c)
    if(v.readyState<2)await waitFor(v,'loadeddata')
-   const target=Math.min(v.duration-.00001,mediaClock(c,t))
+   const target=Math.min(v.duration-.00001,exportSample(c,t,m.fps,rate))
    if(Math.abs(v.currentTime-target)>.0001||v.seeking)await waitFor(v,'seeked',()=>v.currentTime=Math.max(0,target))
  }))
  draw(t)
@@ -1022,7 +1110,7 @@ btn('saveMovie').onclick=async()=>{
      stageSize(true)
      const count=Math.ceil(total()*rate-.00001)
      for(let f=0;f<count&&!cancel;f++){
-       await renderFrame(f/rate)
+       await renderFrame(f/rate,rate)
        btn('progress').value=(f+1)/count
        if(f%8===0)btn('operation').textContent='Экспорт MP4 · '+Math.floor(100*f/count)+'%'
      }
@@ -1058,7 +1146,7 @@ api.request(async({id,name,args})=>{
    if(!source)throw Error('Откройте проект')
    if(name==='edit'){
      if(args.revision!==revision)throw Error('Монтаж изменён. Запросите актуальную версию.')
-     applyActions(args.actions,!!args.onlyArt);await persist()
+     await applyActions(args.actions,!!args.onlyArt);await persist()
    }
    if(name==='seek'){pause();seek(Number(args.seconds)||0)}
    if(name==='export_dialog')exportDialog()

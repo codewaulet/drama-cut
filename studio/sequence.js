@@ -23,7 +23,29 @@ export function clip(m,at=0,lane=m.kind==='audio'?-1:2){
 }
 export function empty(){
  const {cuts,inserts,cues,...base}=makePlan(1)
- return {...base,version:3,clips:[],graphics:[],scripts:{},grade:grade(),muted:[],hidden:[],width:1080,height:1920}
+ return {...base,version:3,clips:[],graphics:[],scripts:{},grade:grade(),muted:[],hidden:[],width:1080,height:1920,frameRate:0}
+}
+export function renderRate(p,media){
+ if(p.frameRate)return p.frameRate
+ const visible=new Set(p.clips.filter(c=>c.lane>0&&!p.hidden.includes(c.lane)).map(c=>c.media))
+ const rates=media.filter(m=>visible.has(m.id)&&m.kind==='video').map(m=>m.fps||24)
+ return rates.length?clamp(Math.max(...rates),1,60):24
+}
+// WebM timestamps round to milliseconds. Seeking exactly to n / 60
+// can land just before the frame. Sample inside both frame intervals.
+export function exportSample(c,t,sourceRate,outputRate){
+ const dt=.5/Math.max(sourceRate||outputRate,outputRate)
+ return clamp(c.in+t-c.at+dt,c.in,c.out-.00001)
+}
+export function overlayClip(p,m,cursor,y){
+ const length=duration(p),at=clamp(cursor,0,Math.max(0,length-Math.min(.35,m.duration)))
+ const out=Math.min(m.duration,m.actual||m.duration,length-at)
+ check(out>=minSpan,'Выберите место внутри монтажа')
+ const top=Math.max(0,...p.clips.filter(c=>c.lane>0&&!p.hidden.includes(c.lane)&&c.at<at+out&&end(c)>at).map(c=>c.lane))
+ let lane=top+1
+ while(p.hidden.includes(lane))lane++
+ check(lane<=8,'Освободите верхнюю видеодорожку для анимации')
+ return {...clip(m,at,lane),out,fit:'contain',y,volume:0,caption:false}
 }
 export function fromLegacy(old,media,d){
  const v=verify(old,d),p=empty()
@@ -69,6 +91,7 @@ export function normalize(raw,media){
  const base=verify({...makePlan(1),...raw,cues:[],cuts:makePlan(1).cuts,inserts:[]},1)
  for(const k of Object.keys(p))if(k in base)p[k]=base[k]
  p.width=num(raw.width,2,32768);p.height=num(raw.height,2,32768)
+ p.frameRate=pick(raw.frameRate??0,[0,24,25,30,50,60])
  p.grade=grade(raw.grade)
  const lane=n=>{check(Number.isInteger(n)&&n!==0&&Math.abs(n)<=8,'Дорожки от V1 до V8 и от A1 до A8');return n}
  for(const k of ['muted','hidden'])p[k]=[...new Set((raw[k]||[]).map(lane))]
@@ -145,9 +168,44 @@ export function detach(p,c){
  p.clips.push(audio);c.volume=0;c.caption=false
  return audio.id
 }
+export function placeRecording(p,key,m,parts){
+ const c=p.clips.find(x=>x.id===key)
+ check(c&&m&&m.id!==c.media&&!m.silent&&parts.length,'Выберите другую запись со звуком')
+ check(p.clips.length+parts.length<=200,'Для всех совпадений не хватит места в проекте')
+ const overlap=x=>x.at<end(c)&&end(x)>c.at
+ check(!p.clips.some(x=>x.media===m.id&&x.volume>0&&!p.muted.includes(x.lane)&&overlap(x)),'Эта запись уже звучит под клипом')
+ const lane=[-1,-2,-3,-4,-5,-6,-7,-8].find(l=>!p.muted.includes(l)&&!p.hidden.includes(l)&&!p.clips.some(x=>x.lane===l&&overlap(x)))
+ check(lane,'Освободите или включите звуковую дорожку')
+ const clips=parts.map(part=>{
+   // The analysis clock is rounded to the closest 16 kHz sample.
+   const at=c.at+part.at,out=Math.min(part.out,m.duration,part.in+end(c)-at)
+   check(part.at>=0&&part.in>=0&&out-part.in>=minSpan,'Проверьте границы совпадений')
+   return {...clip(m,at,lane),in:part.in,out,caption:false,fadeIn:.004,fadeOut:.004}
+ })
+ p.clips.push(...clips)
+ c.volume=0
+ return clips[0].id
+}
 export function context(p,media,selection,cursor,history=[]){
  const {manual,assistant,edits,engine,imported,...plan}=p
  return {plan,speech:lines(p).map(({start,end,text})=>({start,end,text})),media:media.map(({id,name,duration,kind,silent,gaps})=>({id,name,duration,kind,silent,gaps})),selection,cursor,duration:duration(p),history:history.slice(-6).map(x=>({me:x.me,text:x.text.slice(0,1600)}))}
+}
+// Resolve audio against the current cut in the proposed edit, including
+// any trims that precede it. Commit the whole batch only after validation.
+export async function applyWithAudio(raw,media,actions,analyze){
+ check(Array.isArray(actions)&&actions.length<=250,'Проверьте действия')
+ let p=structuredClone(raw),start=0
+ for(const [i,a] of actions.entries()){
+   if(a.op!=='syncAudio')continue
+   if(i>start)p=apply(p,media,actions.slice(start,i))
+   const {id,media:other}=typeof a.args==='string'?JSON.parse(a.args):a.args
+   const c=p.clips.find(x=>x.id===id),m=media.find(x=>x.id===other)
+   check(c&&m&&m.id!==c.media&&!m.silent,'Выберите клип и отдельную запись')
+   const parts=await analyze(c.media,m.id,c.in,c.out)
+   placeRecording(p,id,m,parts)
+   start=i+1
+ }
+ return apply(p,media,actions.slice(start))
 }
 export function apply(raw,media,actions,onlyArt=false){
  const p=structuredClone(raw)

@@ -39,6 +39,7 @@ body select:hover,body select[aria-expanded=true]{background-color:#ffffff12;bor
 #effects .tile[hidden]{display:none}
 #effects .tile{background:#121215;border:1px solid #ffffff0f;transition:background .22s,transform .22s,border-color .22s}
 #effects .tile canvas{background:radial-gradient(ellipse at 50% 20%,#2a2a2f,#131316 84%)}
+#effects .tile video{display:block;position:static;width:100%;height:auto;aspect-ratio:1.78;object-fit:contain;margin-bottom:5px;background:radial-gradient(ellipse at 50% 20%,#333339,#16161a 84%);pointer-events:none}
 #effects .tile:hover{background:#28282b;border-color:#ffffff38;transform:translateY(-2px)}
 #effects .tile:active{transform:scale(.97)}
 .artDetail input:first-child{min-width:0;flex:1}

@@ -1,5 +1,6 @@
 import {assertScrub} from './scrub.mjs'
 import {assertPreview} from './playback.mjs'
+import {recording} from './recording.mjs'
 import {_electron as electron} from 'playwright'
 import {resolve,join} from 'node:path'
 import fs from 'node:fs'
@@ -161,6 +162,29 @@ try{
  await call('seek',{seconds:1.34});await shot('vinyl')
  await deliver('silent','Motion.mp4')
  await click('#home');await shot('projects')
+ if(!process.env.DRAMA_FIXTURES){
+   const mic=recording(9)
+   const guide=new Int16Array([...mic.slice(16000,48000),...mic.slice(80000,112000)])
+   for(const [name,pcm] of [['guide.wav',guide],['take.wav',mic]]){
+     execFileSync('ffmpeg',['-v','error','-y','-f','s16le','-ar','16000','-ac','1','-i','pipe:0',join(dir,name)],{input:pcm})
+   }
+   await choose(['guide.wav','take.wav'])
+   await click('#browse');await ready();await p.waitForSelector('#syncRecording')
+   const checkSync=plan=>{
+     assert.equal(plan.clips[0].volume,0)
+     assert.equal(plan.clips.length,3)
+     assert.ok(Math.abs(plan.clips[1].in-1)<.01)
+     assert.ok(Math.abs(plan.clips[2].in-5)<.055)
+   }
+   await click('[title="Синхронизировать звук"]');await ready()
+   checkSync((await state()).plan)
+   await click('#undo')
+   const guideState=await state()
+   assert.equal(guideState.plan.clips[0].volume,1)
+   const sync={op:'syncAudio',args:{id:guideState.plan.clips[0].id,media:guideState.media[1].id}}
+   checkSync((await call('edit',{revision:guideState.revision,actions:[sync]})).plan)
+   console.log('Audio sync, undo and MCP OK')
+ }
  assert.deepEqual(errors,[]);console.log('PASS',profile)
 }catch(e){console.error(e);console.log(await p.locator('#notice span').textContent());await shot('fail');process.exitCode=1}
 finally{child?.stdin.end();const timer=setTimeout(()=>{if(app.process().exitCode===null)app.process().kill('SIGKILL')},12000);await app.close();clearTimeout(timer)}

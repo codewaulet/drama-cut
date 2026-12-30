@@ -49,6 +49,7 @@ handle('account',async(action,data)=>{
  return codex.status()
 })
 handle('projects',()=>library.list())
+handle('motionPacks',()=>require('./packs.cjs').motionPacks(baseDir))
 handle('manage',(action,id,name)=>{
  const doc=library.read(id)
  if(!doc)throw Error('Проект не найден')
@@ -130,6 +131,12 @@ handle('persist',data=>{
  return {id:doc.id,name:doc.name}
 })
 handle('proxy',async id=>{const m=item(id);return m.audio?url(m.wav):url(await tools.proxy(m))})
+handle('alignAudio',(id,other,start,end)=>lock(()=>{
+ const guide=item(id),recording=item(other)
+ if(guide.file===recording.file||!guide.wav||!recording.wav)throw Error('Выберите два разных материала со звуком')
+ if(!Number.isFinite(start)||!Number.isFinite(end)||start<0||end>guide.duration||end<=start)throw Error('Проверьте границы клипа')
+ return require('./align.cjs').alignFiles(guide.wav,recording.wav,start,end)
+}))
 handle('speech',(id,mode)=>lock(()=>{
  const m=item(id)
  return tools.transcribe({...m,kind:m.known},m.silent||m.known&&mode==='auto'&&library.settings().model==='auto'?null:library.resolve(mode))
